@@ -17,6 +17,8 @@ Contents:
         court.
     _FEWEST_TO_REPAIR: the fewest letters of a name that is matched with
         one edit.
+    _INITIAL_AND_LAST: the words of a name that is an initial and a last
+        name.
     _IDENTIFIERS: columns of numbers that identify or date a judge's
         service, which are not attributes of the judge.
     _NEEDED: the columns that every roster needs.
@@ -72,6 +74,8 @@ _DISTRICT_COURT: str = 'U.S. District Court'
 # The fewest letters of a name that `Roster` matches with one edit, since a
 # shorter name is too near too many others.
 _FEWEST_TO_REPAIR: int = 5
+# The words of a name that is an initial and a last name ("M ARIAS-MARXUACH").
+_INITIAL_AND_LAST: int = 2
 _IDENTIFIERS: frozenset[str] = frozenset({
     'nid', 'sequence', 'court_num', 'circuit_num', 'start_year', 'end_year',
     'senior_year', 'birth_year'})
@@ -725,7 +729,11 @@ class Roster:
         ("REENARAGGI"), or, for a name of five letters or more, one edit from
         the judge's last name (`edit_distance`), as scanning errors make it
         ("KRAVTTCH" for "Kravitch", or "SCANNLAIN" for "O'Scannlain"). Only
-        a name that fits exactly one judge there is repaired.
+        a name that fits exactly one judge there is repaired. Before that, an
+        initial and a last name are taken for a judge who goes by a middle
+        name and whose middle name begins with the initial ("M
+        ARIAS-MARXUACH" for Raúl Manuel Arias-Marxuach), if exactly one
+        serving judge fits.
 
         Args:
             name: the name, as `clean_name` returns it.
@@ -742,6 +750,9 @@ class Roster:
                 found = self._narrow(rows, court_num)
                 if len(found) == 1:
                     return found
+        found = self._middle_initial(name, court_num, year)
+        if found:
+            return found
         if court_num is None or year is None or ' ' in name:
             return ()
         fits = []
@@ -756,6 +767,39 @@ class Roster:
                     and edit_distance(name, last.replace(' ', '')) <= 1)):
                 fits.append(row)
         return tuple(fits) if len(fits) == 1 else ()
+
+    def _middle_initial(
+        self,
+        name: str,
+        court_num: int | None,
+        year: int | None) -> tuple[int, ...]:
+        """Returns the judge that an initial of a middle name names.
+
+        Opinions name a judge who goes by a middle name with its initial and
+        the last name ("M ARIAS-MARXUACH"), which is none of the forms of
+        the judge's name (see `name_forms`), whose initials are of first
+        names.
+
+        Args:
+            name: an initial and a last name, as `clean_name` returns them.
+            court_num: the number of the case's court, or `None`.
+            year: the year of the case, or `None`.
+
+        Returns:
+            The row of the judge's service, if exactly one serving judge has
+                the last name and a middle name that begins with the
+                initial, or none.
+
+        """
+        words = name.split()
+        if len(words) != _INITIAL_AND_LAST or len(words[0]) != 1:
+            return ()
+        initial, last = words
+        rows = [
+            row for row in self._fitting(last, ('last',), year)
+            if clean_name(self._text['middle_name'][row])[:1] == initial]
+        found = self._narrow(rows, court_num)
+        return found if len(found) == 1 else ()
 
     def _serving(self, row: int, year: int) -> bool:
         """Returns whether an opinion of a year may name a judge.

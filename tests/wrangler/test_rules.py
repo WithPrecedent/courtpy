@@ -97,6 +97,83 @@ def test_review_rules() -> None:
     assert standards['standard_substantial_evidence'] and not standards['standard_de_novo']
 
 
+def test_review_rules_find_the_court_below() -> None:
+    # Eleventh Circuit: the district docket number, with the judges'
+    # initials, and no judge's name.
+    found = apply(
+        'review',
+        opening_lines = (
+            'Appeal from the United States District Court for the Middle '
+            'District of Florida\nD.C. Docket No. 6:20-cr-00025-CEM-DCI-1'),
+        history = '', party = 'UNITED STATES, Appellee')
+    assert found['lower_docket'] == '6:20-cr-00025-CEM-DCI-1'
+    assert found['review_district'] and found['district_judges'] is None
+    # Tenth Circuit: no "Appeal from", and the appeal's own number is not
+    # taken for the district court's.
+    found = apply(
+        'review',
+        opening_lines = 'v. No. 23-6159 (D.C. No. 5:22-CR-00433-D-1) (W.D. Okla.)',
+        history = '', party = 'UNITED STATES, Appellee')
+    assert found['lower_docket'] == '5:22-CR-00433-D-1'
+    assert found['review_district']
+    # Sixth Circuit: a caption in two columns.
+    found = apply(
+        'review',
+        opening_lines = (
+            ') ON APPEAL FROM THE ) UNITED STATES DISTRICT v. ) COURT FOR '
+            'THE EASTERN ) DISTRICT OF KENTUCKY'),
+        history = '', party = 'UNITED STATES, Appellee')
+    assert found['review_district']
+
+
+def test_review_rules_find_more_district_judges() -> None:
+    # Second Circuit: the judge in parentheses after the court, but not a
+    # circuit judge sitting by designation.
+    names = {
+        '(Brodie, J.)': 'BRODIE',
+        '(David N. Hurd, Judge)': 'DAVID N HURD',
+        '(Denny Chin, Circuit Judge, sitting by designation)': None}
+    for parenthesis, name in names.items():
+        found = apply(
+            'review',
+            opening_lines = (
+                'Appeal from a judgment of the United States District Court '
+                f'for the Eastern District of New York {parenthesis}.'),
+            history = '', party = 'JOHN DOE, Appellant', opinion = '')
+        assert found['district_judges'] == name
+    # Eighth Circuit: the judge in a footnote, but not a district judge
+    # sitting by designation.
+    footnotes = {
+        'The Honorable John A. Jarvey, Chief Judge, United States District '
+        'Court for the Southern District of Iowa.': 'JOHN A JARVEY',
+        'The Honorable Jane Roe, United States District Judge for the '
+        'District of Iowa, sitting by designation.': None}
+    for footnote, name in footnotes.items():
+        found = apply(
+            'review',
+            opening_lines = (
+                'Appeal from United States District Court for the Southern '
+                'District of Iowa'),
+            history = '', party = 'JOHN DOE, Appellant',
+            opinion = f'The district court1 denied the motion. 1{footnote}')
+        assert found['district_judges'] == name
+
+
+def test_header_rules_find_the_court_below_in_the_opening() -> None:
+    openings = {
+        ') ON APPEAL FROM THE ) UNITED STATES DISTRICT COURT FOR THE '
+        'EASTERN ) DISTRICT OF KENTUCKY': 'eastern_district_of_kentucky',
+        'No. 23-6159 (D.C. No. 5:22-CR-00433-D-1) RONNIE RUIZ, (W.D. Okla.)':
+            'western_district_of_oklahoma',
+        'Appeal from the United States District Court for the Middle '
+        'District of Florida': 'middle_district_of_florida'}
+    for opening, court in openings.items():
+        found = apply(
+            'courtlistener_header', opinion = opening, history = '',
+            party = 'UNITED STATES v. JOHN DOE')
+        assert found['lower_court_name'] == court
+
+
 def test_structure_files_are_by_source_and_courts() -> None:
     path = rules.find_structure_file('lexis_nexis', 'federal_appellate')
     assert path == rules._INSTRUCTIONS / 'sources' / 'lexis_nexis' / 'federal_appellate.csv'

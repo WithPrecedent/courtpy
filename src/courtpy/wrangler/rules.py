@@ -25,7 +25,8 @@ the history (see `make_agency_rules`), the source's "header.csv", and, for a
 source whose cases name their court in text, rules made from the
 jurisdiction's "courts.csv" that find "court_num" and "court_name" (see
 `make_court_rules`). Rules made from "courts.csv" also find the court whose
-decision is reviewed in every source's history ("lower_court_num" and
+decision is reviewed in every source's history, or else in the words of the
+opinion's opening about the court appealed from ("lower_court_num" and
 "lower_court_name").
 So the header rules name no courts or agencies of their own, and a court or
 agency added to the tables is found without changing them.
@@ -79,6 +80,8 @@ Contents:
     _INSTRUCTIONS: courtpy's "instructions" folder.
     _JURISDICTION: the jurisdiction of the cases that courtpy reads.
     _SOURCES: the folder of the rules of each source.
+    _SPACES: the spaces of a pattern of a court's name, which are made to
+        match line breaks and closing parentheses too.
     _TOPICS: the topics of courtpy's rules, in the order of the "federal"
         rulebook.
 
@@ -88,6 +91,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -122,6 +126,10 @@ _COURT_NAME_COLUMNS: tuple[str, ...] = ('opinion_name', 'fjc_name')
 # out. (A CourtListener case of the Supreme Court has the court below from its
 # docket.)
 _LOWER_COURT_LEVELS: tuple[str, ...] = ('trial', 'specialty')
+# Literal spaces in the patterns of courts' names. The opening of an opinion
+# keeps its line breaks, which can fall between the words of a name, as can
+# the ")" of a caption set in two columns (as the Sixth Circuit sets them).
+_SPACES: re.Pattern[str] = re.compile(r' +')
 # The folder of the rules of each jurisdiction is named for it. courtpy reads
 # only federal cases so far.
 _JURISDICTION = 'federal'
@@ -288,8 +296,11 @@ def make_court_rules(
     `courtpy.courts.court_table`) gives two `category` rules for each
     pattern of its names: one makes "{prefix}court_num" (its number) and the
     other "{prefix}court_name" (its `court`, such as "tenth_circuit"), if
-    the pattern matches, ignoring case. Every court's "opinion_name" is
-    tried before any court's "fjc_name". Within each, the courts are tried in
+    the pattern matches, ignoring case. A space in a pattern matches any
+    run of spaces, line breaks, and closing parentheses, so a name that a
+    line break or the ")" of a caption in two columns divides (as in the
+    opening of an opinion) is found. Every court's
+    "opinion_name" is tried before any court's "fjc_name". Within each, the courts are tried in
     the order of `levels`, and then in the order of the table (the courts
     of appeals and the Supreme Court before the district courts, so that
     "DISTRICT OF COLUMBIA" does not take the D.C. Circuit's cases).
@@ -332,7 +343,7 @@ def make_court_rules(
                     'column': column,
                     'name': f'{prefix}{made_name}',
                     'kind': 'category',
-                    'pattern': str(pattern),
+                    'pattern': _SPACES.sub(r'[\\s)]+', str(pattern)),
                     'value': value,
                     'flags': 'ignorecase',
                     'note': note})
@@ -349,9 +360,11 @@ def make_header_rules(
     The rules are, in order: "general/header.csv" (which divides the parties
     and finds their roles, the disposition, the counsel, and the judges),
     the rules of `make_agency_rules`, rules of `make_court_rules` that find
-    the court whose decision is reviewed in the history ("lower_court_num"
-    and "lower_court_name", trying the levels of `_LOWER_COURT_LEVELS` in
-    order), the source's "header.csv" in `_SOURCES` (if it has one), and,
+    the court whose decision is reviewed in the history, or else in the
+    words of the opinion's opening about the court appealed from
+    ("appeal_from_text"), as "lower_court_num" and "lower_court_name"
+    (trying the levels of `_LOWER_COURT_LEVELS` in order), the source's
+    "header.csv" in `_SOURCES` (if it has one), and,
     if `courts_named`, the rules of `make_court_rules` that find the case's
     own court ("court_num" and "court_name").
 
@@ -373,7 +386,7 @@ def make_header_rules(
     found: list[Any] = [_GENERAL / f'{_HEADER}.csv']
     found.extend(make_agency_rules(jurisdiction))
     found.extend(make_court_rules(
-        jurisdiction, 'history', prefix = 'lower_',
+        jurisdiction, 'history, appeal_from_text', prefix = 'lower_',
         levels = _LOWER_COURT_LEVELS))
     if source is not None:
         path = _SOURCES / source / f'{_HEADER}.csv'

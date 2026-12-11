@@ -362,6 +362,11 @@ def test_edit_distance_and_repaired_names() -> None:
     assert 'VAN BOKKELEN' in judges.repaired_names('V AN B OKKELEN')
     assert 'JACKSON-AKIWUMI' in judges.repaired_names('JACKSON- AKIWUMI')
     assert 'NIEMEYER' in judges.repaired_names('BEFORENIEMEYER')
+    assert 'DELGADO HERNANDEZ' in judges.repaired_names('DELGADO-HERNANDEZ')
+    # A word of the place before a first name and a last name, but never
+    # before a last name alone.
+    assert 'VINCE CHHABRIA' in judges.repaired_names('CALIFORNIA VINCE CHHABRIA')
+    assert 'SMITH' not in judges.repaired_names('JOHN SMITH')
     assert judges.repaired_names('SMITH') == []
 
 
@@ -377,6 +382,10 @@ def test_match_repairs_names_that_fit_no_judge(roster: judges.Roster) -> None:
     assert found(roster, 'SMIHT', 9, 2010) is None
     assert found(roster, 'THOMSPON', 9, 2015) is None
     assert found(roster, 'LYNH', 1, 2015) is None
+    # A word of the place, and the initial of a middle name.
+    assert found(roster, 'BOSTON MARY LYNCH', 1, 2015) == (101, FIRST)
+    assert found(roster, 'A LYNCH', 1, 2015) == (101, FIRST)
+    assert found(roster, 'Z LYNCH', 1, 2015) is None
 
 
 def test_candidates_and_names(roster: judges.Roster) -> None:

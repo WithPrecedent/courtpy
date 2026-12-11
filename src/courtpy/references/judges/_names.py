@@ -9,6 +9,8 @@ Contents:
         does undone.
     shorter_names: returns shorter ways of writing a name that an opinion
         gives, to try when the name itself fits no judge.
+    _FEWEST_WITH_PLACE: the fewest words of a name that may begin with a
+        word of a place.
     _LEVELS: the groups of the forms of a judge's name, from the most of
         the name to the least.
     _NAME_PUNCTUATION: pattern for the punctuation that is removed from
@@ -30,6 +32,9 @@ _LEVELS: tuple[str, ...] = ('full', 'initials', 'last')
 _NAME_PUNCTUATION: re.Pattern[str] = re.compile(
     r"[.,\[\]'" + chr(0x2019) + ']')
 _SUFFIXES: frozenset[str] = frozenset({'JR', 'SR', 'II', 'III', 'IV', 'V'})
+# The fewest words of a name that may begin with a word of a place (see
+# `repaired_names`): a place, a first name or initial, and a last name.
+_FEWEST_WITH_PLACE: int = 3
 
 
 """ Public Functions """
@@ -170,9 +175,16 @@ def repaired_names(name: str) -> list[str]:
     Some opinions are printed in small capitals, which their text writes
     with a space after each large first letter ("P OSNER" for "POSNER", or
     "V AN B OKKELEN"), break a hyphenated name at its hyphen
-    ("JACKSON- AKIWUMI"), or run a word of the panel into a name
-    ("BEFORENIEMEYER"). `Roster.match` tries these forms of a name that fits
-    no judge as it is written.
+    ("JACKSON- AKIWUMI"), join with a hyphen the words of a last name that
+    the Federal Judicial Center writes with a space ("DELGADO-HERNANDEZ" for
+    "Delgado Hernández"), run a word of the panel into a name
+    ("BEFORENIEMEYER"), or put a word of the place before it, as the opening
+    of an opinion does when it names the court and then its judge
+    ("CALIFORNIA RICHARD SEEBORG", from "Northern District of California
+    Richard Seeborg, District Judge"). `Roster.match` tries these forms of a
+    name that fits no judge as it is written. The last, without the first
+    word, is made only from a name of three words or more, so that it still
+    has a first name or initial.
 
     Args:
         name: the name, as `clean_name` returns it.
@@ -181,11 +193,14 @@ def repaired_names(name: str) -> list[str]:
         The repaired forms, without repeats or `name` itself.
 
     """
+    words = name.split()
     forms = [
         re.sub(r'\b([A-Z]) (?=[A-Z]{2,})', r'\1', name),
         re.sub(r'\s*-\s*', '-', name).strip('-'),
         name.replace(' ', '-'),
-        re.sub(r'^(?:BEFORE|PRESENT)(?=[A-Z]{3,})', '', name)]
+        ' '.join(name.replace('-', ' ').split()),
+        re.sub(r'^(?:BEFORE|PRESENT)(?=[A-Z]{3,})', '', name),
+        ' '.join(words[1:]) if len(words) >= _FEWEST_WITH_PLACE else '']
     return [form for form in dict.fromkeys(forms) if form and form != name]
 
 

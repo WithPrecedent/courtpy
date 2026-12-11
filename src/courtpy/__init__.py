@@ -26,7 +26,7 @@ Contents:
 
 from __future__ import annotations
 
-__version__ = '0.6.1'
+__version__ = '0.7.0'
 
 __author__: str = 'Corey Rayburn Yung'
 
@@ -54,6 +54,7 @@ __all__: list[str] = [
     'courtlistener',
     'courts',
     'datasets',
+    'dockets',
     'fjc_idb',
     'inferers',
     'jcs',
@@ -95,7 +96,16 @@ from .core.datasets import (
     Votes,
 )
 from .critic import audits, inferers
-from .references import courts, fjc_idb, jcs, judges, politics, scdb, scores
+from .references import (
+    courts,
+    dockets,
+    fjc_idb,
+    jcs,
+    judges,
+    politics,
+    scdb,
+    scores,
+)
 from .sources import courtlistener, lexis
 from .sources.base import Source
 from .sources.courtlistener import CourtListener

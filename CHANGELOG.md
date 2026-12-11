@@ -4,6 +4,55 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.7.0
+
+### Added
+
+* `add_district_docket` (in the new `courtpy.dockets`) finds each appeal's
+  district docket in CourtListener's bulk file of dockets, by the court
+  below and its docket number, and adds the judge that the docket names
+  (`lower_docket_judge`) and the judge whose initials end the docket number
+  (`lower_docket_initials` and `lower_docket_initials_judge`). Courts end
+  their docket numbers with their judges' initials ("6:20-cr-00025-CEM"),
+  which CourtListener keeps for many dockets beside the judge's name, so
+  the initials of each court's judges are learned from the dockets that
+  give both (`judge_initials`, in the table "district_judge_initials"). In
+  a sample of 1,850 appeals from district courts decided from 2016 to 2026,
+  the district judge of 77% was found among the judges of the roster
+  (with coa-judicial-behavior's `code_district_judge`), up from 43%: from
+  0% to 89% in the Eleventh Circuit, 79% in the Tenth, 51% in the Fifth,
+  and 72% in the D.C. Circuit, whose opinions give the docket number but
+  not the judge.
+* The "review" rules find the district court's docket number
+  (`lower_docket`, from "D.C. Docket No.", "USDC No.", "D.C. No.", or
+  "No." before a number with the type of case), the district judge in
+  parentheses after the court below (the Second Circuit's "(Brodie, J.)",
+  which found the judge of 83% of its appeals in the sample, up from 3%),
+  and in a footnote (the Eighth Circuit's "The Honorable John A. Jarvey,
+  Chief Judge, United States District Court ...", 80%, up from 61%).
+
+### Changed
+
+* The header rules find the court below in the opening of the opinion
+  when the history names none ("Appeal from the United States District
+  Court for ...", in the new section "appeal_from_text"), and a space in a
+  pattern of `courts.csv` also matches line breaks and the ")" of a caption
+  in two columns. In the sample, `lower_court_name` was found for 27% to
+  90% of each circuit's cases, up from 6% to 22%.
+* `review_district` finds the Sixth Circuit's appeals, whose captions in
+  two columns divide "UNITED STATES DISTRICT COURT" with ")" and words of
+  the parties, and the Tenth Circuit's, whose orders give the district
+  docket number ("D.C. No.") instead of "Appeal from". In the sample, 78%
+  and 80% of their cases were found to be appeals from district courts, up
+  from 24% and 26%.
+* `Roster.match` repairs three more kinds of names that fit no judge: a
+  last name written with a hyphen that the Federal Judicial Center writes
+  with a space ("DELGADO-HERNANDEZ"), a word of the place before the name
+  ("CALIFORNIA VINCE CHHABRIA", from "Northern District of California
+  Vince Chhabria, District Judge"), and the initial of the middle name by
+  which a judge goes ("M ARIAS-MARXUACH" for Raúl Manuel Arias-Marxuach).
+* CITATION.cff and the README's citation give version 0.7.0.
+
 ## 0.6.1
 
 ### Changed

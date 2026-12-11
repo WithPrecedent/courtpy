@@ -1,6 +1,8 @@
 column,name,kind,pattern,value,flags,separator,note
 party,"party1, party2",split,\Wversus\W|\Wv\.\W|\Wvs\.\W|\Wv ?\-\W|\W\-?[Aa]gainst ?\-?\W|\W\-?GAINST ?\-?\W|\W\-?VERSUS\-?\W|\W\-?VS\.\-?\W,,dotall,,"Divides the parties at ""v."" (or ""versus"" or ""against"")"
 opinion,opening_lines,match,"^.{0,4000}",,,,"The start of the opinion, where recent CourtListener opinions have the caption and the panel (it is not kept in the table)"
+opening_lines,appeal_from_text,match,"(?:Appeals?|APPEALS?|Petitions?\s+for\s+Review|PETITIONS?\s+FOR\s+REVIEW)\s+(?:from|FROM)\s.{0,300}",,dotall,,"The words of the opening about the court appealed from (""Appeal from the United States District Court for the Middle District of Florida ...""), which the rules of `make_court_rules` search for the court below when the history names none (it is not kept in the table)."
+opening_lines,appeal_from_text,match,"(?:D\.\s?C\.|DIST\.\s?CT\.|USDC)\s+(?:Docket\s+|DOCKET\s+)?(?:Nos?|NOS?)\..{0,300}",,dotall,,"Otherwise, the words after the district court's docket number, where the Tenth Circuit's orders name the court below (""(D.C. No. 5:22-CR-00433-D-1) ... (W.D. Okla.)"")."
 citation,cite_federal_reporter,flags,\d+ F\. ?(?:2d|3d|4th) \d+,,"ignorecase, dotall",,"Federal Reporter (F.2d, F.3d, or F.4th)"
 citation,cite_fed_appx,flags,\d+ (?:Fed\. ?Appx\.|F\. ?App'x) \d+,,"ignorecase, dotall",,Federal Appendix
 citation,cite_westlaw,flags,\d{4} WL \d+,,"ignorecase, dotall",,Westlaw citation
