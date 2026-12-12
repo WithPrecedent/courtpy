@@ -146,7 +146,8 @@ class CaseLoader(amos.Loader, abc.ABC):
         """Loads, codes, and saves the cases, as a dataset continuing `item`.
 
         Args:
-            item: the dataset so far, whose seed and history are kept.
+            item: the dataset so far, whose seed, switches (such as
+                `use_gpu`), and history are kept (see `_continue`).
             **kwargs: "source", "coders", "save", "reuse", "label", "task", and
                 "groups", and parameters for `load`.
 
@@ -176,20 +177,16 @@ class CaseLoader(amos.Loader, abc.ABC):
         dataset: amos.Dataset
         if reused is not None:
             dataset = LoadCases().load(reused)
-            dataset.seed = item.seed
-            dataset.history = [*item.history, *dataset.history]
+            _continue(dataset, item)
             dataset.record(
                 self.name, source = str(source), reused = str(reused),
                 rows = len(dataset.data), columns = len(dataset.data.columns))
         else:
             loaded = self.load(self._locate(source), **kwargs)
-            if isinstance(loaded, amos.Dataset):
-                dataset = loaded
-                dataset.seed = item.seed
-                dataset.history = [*item.history, *dataset.history]
-            else:
-                dataset = datasets.Cases(data = loaded, seed = item.seed)
-                dataset.history = item.history
+            dataset = (
+                loaded if isinstance(loaded, amos.Dataset)
+                else datasets.Cases(data = loaded))
+            _continue(dataset, item)
             dataset.record(
                 self.name, source = str(source), rows = len(dataset.data),
                 columns = len(dataset.data.columns))
@@ -580,6 +577,32 @@ class ReferenceLoader(amos.Loader, abc.ABC):
 
 
 """ Private Functions """
+
+
+def _continue(dataset: amos.Dataset, item: amos.Dataset) -> None:
+    """Makes a loaded dataset go on from the dataset it replaces.
+
+    A loader's `item` holds the settings of the run (from the "general"
+    section), which the loaded dataset would otherwise lose: its seed, its
+    switches (`use_gpu`, `visualize_explorers`, `visualize_critics`, and
+    `assumption_violations`), and its order. Without them, models after a
+    loader were fitted on the CPU even with "use_gpu" set. A switch of
+    figures or an order that `item` does not set (`None`) leaves the loaded
+    dataset's own, such as that of a reused dataset. The history of `item`
+    comes before the loaded dataset's own.
+
+    Args:
+        dataset: the loaded dataset, which is changed in place.
+        item: the dataset that the loader was given.
+
+    """
+    dataset.seed = item.seed
+    dataset.use_gpu = item.use_gpu
+    dataset.assumption_violations = item.assumption_violations
+    for name in ('visualize_explorers', 'visualize_critics', 'order'):
+        if getattr(item, name) is not None:
+            setattr(dataset, name, getattr(item, name))
+    dataset.history = [*item.history, *dataset.history]
 
 
 def _parse(

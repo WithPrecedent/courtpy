@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.7.1
+
+### Fixed
+
+* The case loaders (`load_courtlistener`, `download_courtlistener`,
+  `load_lexis_nexis`, and `load_cases`) keep the dataset's `use_gpu`, its
+  switches of figures (`visualize_explorers` and `visualize_critics`), its
+  `order`, and its `assumption_violations`, as amos's own loaders do. They
+  kept only the seed and history, so "use_gpu = true" in the "general"
+  section was lost and every model after a case loader was fitted on the
+  CPU.
+
 ## 0.7.0
 
 ### Added

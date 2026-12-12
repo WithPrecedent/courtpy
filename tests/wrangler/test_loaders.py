@@ -72,6 +72,37 @@ def test_save_and_reuse(court_listener_folder: pathlib.Path, tmp_path: pathlib.P
     assert reused.data.loc['1', 'panel_judges'] == 'LYNCH; HOWARD; THOMPSON'
 
 
+def test_settings_of_the_run_are_kept(
+        court_listener_folder: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    clerk = nagata.FileManager(root_folder = tmp_path, interim_folder = 'interim')
+    loader = loaders.LoadCourtlistener(clerk = clerk)
+    item = amos.Dataset(
+        seed = 7, use_gpu = True, visualize_critics = True,
+        assumption_violations = 'raise')
+    loaded = loader.apply(item, source = court_listener_folder, save = 'cases.csv')
+    reused = loader.apply(
+        item, source = tmp_path / 'missing', save = 'cases.csv', reuse = 'true')
+    for dataset in (loaded, reused):
+        assert dataset.seed == 7
+        assert dataset.use_gpu is True
+        assert dataset.visualize_critics is True
+        assert dataset.visualize_explorers is None
+        assert dataset.assumption_violations == 'raise'
+
+
+def test_project_keeps_use_gpu(court_listener_folder: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    folder = tmp_path / 'data' / 'courtlistener'
+    folder.parent.mkdir()
+    court_listener_folder.rename(folder)
+    settings = {
+        'general': {'seed': 43, 'label': 'outcome_reversal', 'use_gpu': True},
+        'files': {'input_folder': 'data'},
+        'appeals_project': {'appeals_workers': 'wrangler'},
+        'wrangler': {'techniques': 'load_courtlistener'}}
+    project = courtpy.Project.create(settings, clerk = tmp_path)
+    assert project.result.use_gpu is True
+
+
 def test_project_with_a_loader(court_listener_folder: pathlib.Path, tmp_path: pathlib.Path) -> None:
     folder = tmp_path / 'data' / 'courtlistener'
     folder.parent.mkdir()
