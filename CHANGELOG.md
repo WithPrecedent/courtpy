@@ -113,7 +113,9 @@ All notable changes to this project will be documented in this file.
   `courtpy.Cases`), and no pages for modules or for `Project` (which is
   `amos.Project`). Section markers are no longer shown as the descriptions
   of attributes, and the pages show the public methods that classes inherit.
-* CI tests Python 3.15 too.
+* CI does not test Python 3.15 yet, as the template does, because pyarrow,
+  numpy, scipy, and sparsediffpy have no wheels for it, so it cannot be
+  installed.
 
 ## 0.7.1
 
