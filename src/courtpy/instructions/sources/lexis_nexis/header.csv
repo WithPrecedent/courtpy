@@ -6,3 +6,4 @@ future,future_grant,flags,\bGRANT(?:ED|ING|S)?\b,,ignorecase,,"Something later g
 future,future_deny,flags,(denied|denial),,"ignorecase, dotall",,
 future,future_remand,flags,remand,,"ignorecase, dotall",,
 notice,notice_unpublished,flags,(unpublished|precedent),,"ignorecase, dotall",,
+future,high_court_citations,matches,\d+\s+U\.\s?S\.\s+\d+|\d+\s+S\.\s?Ct\.\s+\d+|\d+\s+L\.\s?Ed\.\s?(?:2d\s+)?\d+,,,; ,"Citations of the Supreme Court in the subsequent history (such as ""Reversed by United States v. Booker, 543 U.S. 220""), which add_high_court_review matches to the Supreme Court Database."

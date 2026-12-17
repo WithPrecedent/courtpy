@@ -30,15 +30,16 @@ Each module can also be imported from `courtpy` itself (such as
 | wrangler | `courtpy.coders` | The coders, which are `amos` techniques (including `tidy_cases`, which gives columns with missing values the right types), and `code`, which applies them. |
 | wrangler | `courtpy.shapers` | `cases_to_dockets` and `dockets_to_cases`, which make a row for each docket number of each case and make cases of them again, `cases_to_courts`, `cases_to_case_types`, and `cases_to_party_types`, which summarize cases by court, case type, and party type, and `summarize`, which they share with `cases_to_judges`. |
 | wrangler | `courtpy.loaders` | The loaders, which are `amos` techniques that collect, parse, and code cases in a project, and `ReferenceLoader`, the base of the techniques that load other tables (see [Reference tables](#reference-tables)). |
-| artist | `courtpy.plots` | The plots, which are `amos` plots: `court_rates`, `cases_over_time`, `issues_over_time`, `panel_composition`, `lower_court_rates`, `trends_by_administration`, and `judge_network` (see [Figures and checks](#figures-and-checks)). |
+| artist | `courtpy.plots` | The plots, which are `amos` plots: `court_rates`, `cases_over_time`, `issues_over_time`, `panel_composition`, `lower_court_rates`, `trends_by_administration`, `judge_network`, and the plots of outcomes by the judges and their ideology, `outcome_by_appointing_president`, `outcome_by_appointing_party`, `outcome_by_jcs`, `outcome_by_behavioral_score`, `outcome_by_panel_ideology`, `outcome_by_high_court`, `outcome_by_appellate`, and `outcome_by_district_judge` (see [Figures and checks](#figures-and-checks)). |
 | critic | `courtpy.audits` | The evaluators that check court data: `audit_random_assignment`, `audit_parsing`, `audit_coverage`, and `validate_coding`. |
 | critic | `courtpy.inferers` | `panel_effects`, which estimates the effect of a judge's colleagues on the judge's vote. |
-| references | `courtpy.judges` | `Roster`, which matches the names in opinions to judges (from a roster that fjc-biographies makes), and the `add_biography`, `add_jcs`, `add_circuit`, `code_panels`, `cases_to_votes`, `dockets_to_votes`, `votes_to_cases`, `cases_to_judges`, `load_roster`, and `download_biographies` techniques. |
-| references | `courtpy.politics` | `build_table`, which makes a table of each year's political context from the sources' current files, `justices`, which returns each justice's Martin-Quinn and Judicial Common Space scores, the tables of date ranges `executives`, `legislatures`, and `high_courts`, and the `add_executive`, `add_legislature`, `add_high_court`, `load_politics`, and `download_politics` techniques. |
+| references | `courtpy.judges` | `Roster`, which matches the names in opinions to judges (from a roster that fjc-biographies makes), `find_roster`, which finds the saved roster or makes one, `court_ideology`, which summarizes the ideology of a court's judges on each day, and the `add_biographies`, `add_judge_jcs`, `add_appellate_ideology`, `add_trial_court`, `add_panel_alignment`, `code_panels`, `cases_to_votes`, `dockets_to_votes`, `votes_to_cases`, `cases_to_judges`, and `download_biographies` techniques. |
+| references | `courtpy.dockets` | `district_dockets`, which finds each case's district docket in CourtListener's bulk file of dockets and the judges it gives, `docket_parts`, `judge_initials`, and `read_dockets`, which `add_trial_court` uses. |
+| references | `courtpy.politics` | `justices`, which returns each justice's Martin-Quinn and Judicial Common Space scores, the tables of date ranges `executives`, `legislatures`, and `high_courts`, and the `add_executive`, `add_legislature`, `add_high_court_ideology`, `download_mq`, and `download_nominate` techniques. |
 | references | `courtpy.courts` | `court_table` and `federal_courts`, the tables of courts in "instructions/{jurisdiction}/courts.csv", `court_labels`, which labels each case's court for tables and plots, and `circuits`, which finds the circuit of each case. |
 | references | `courtpy.scores` | The `add_judge_scores` and `add_court_scores` techniques, which add scores of judges and courts from training data. |
 | references | `courtpy.jcs` | `medians`, which loads the Judicial Common Space medians of each year, and `download`, which downloads the published scores with judicial-common-space, and the `download_jcs` technique. |
-| references | `courtpy.scdb` | `cases` and `votes`, which load the Supreme Court Database, and the `add_scdb`, `load_scdb`, and `download_scdb` techniques. |
+| references | `courtpy.scotusdb` | `cases` and `votes`, which load the Supreme Court Database, and the `add_scotusdb`, `add_high_court_review`, `load_scotusdb`, and `download_scotusdb` techniques. |
 | references | `courtpy.fjc_idb` | `appeals` and `download`, which load and download the Federal Judicial Center's Integrated Database with fjc-idb, and the `add_idb`, `load_idb`, and `download_idb` techniques. |
 | core | `courtpy.datasets` | `Cases`, `Dockets`, `Votes`, `Judges`, `Courts`, `CaseTypes`, and `PartyTypes`, the kinds of `amos.Dataset` that courtpy makes, which can be saved and loaded whole. |
 | core | `courtpy.cases` | `Case`, and helpers for their columns (`split_cell`, `column_as_flags`, `flags_as_numbers`, `select_whole_cases`, and `require_columns`). |
@@ -206,9 +207,15 @@ The roster is a CSV file, so you can change it in a spreadsheet:
   [below](#the-judicial-common-space)). Every column of numbers or booleans
   that does not identify or date a judge's service is an attribute of the
   judge, which the techniques use.
-* Change how careers are coded with rules of your own (the `rulebook`
-  argument). The built-in rules are fjc-biographies'
-  [`judges.csv`](https://github.com/WithPrecedent/fjc_biographies/blob/main/src/fjc_biographies/instructions/judges.csv).
+* Change how careers are coded with rules of your own (the `rules`
+  argument, or `--rules` of `courtpy judges`). The built-in rules are
+  fjc-biographies'
+  [`employment.csv`](https://github.com/WithPrecedent/fjc_biographies/blob/main/src/fjc_biographies/instructions/employment.csv).
+
+If no roster has been saved, the techniques make one from the Federal
+Judicial Center's files with fjc-biographies the first time they need it,
+with the judges' Judicial Common Space scores, and save it where they look
+for it (see `courtpy.judges.find_roster`).
 
 A name is matched by how much of a judge's name it gives, from the most to
 the least (see `courtpy.judges.name_forms`):
@@ -261,26 +268,28 @@ from them:
 
 | Technique | Adds |
 | --- | --- |
-| `add_biography` | A merger. Each row names one judge (in the column that its `name` parameter names, which is "judge" unless another is set), and gets the columns of that judge's row of the roster, with "judge_" (or another `prefix`) before their names: every attribute, and `age`, `senior`, `designated` (sitting on a court other than the judge's own), and `district_judge`, which depend on the case's year and court. All are numbers (1 and 0 for true and false). Its `columns` parameter names the columns to add, which can be any others of the roster too (such as `judge`, the judge's name, or `president`), and `indicator` names a column that says whether each judge was found. In `Cases` without a `name`, each case names the judges in `panel_judges`, and the columns are numbered by each judge's seat: `judge_name1`, `judge_nid1`, `judge_party1`, and so on for the first judge, `judge_name2` and the rest for the second. Its `lookup` parameter can be a function (of a judge's name, the case's court, and its year) that takes the place of the roster. |
-| `add_jcs` | A merger. `add_biography` with `jcs` as its only column (`judge_jcs`, or `judge_jcs1` and so on in `Cases`), which needs a roster made with `jcs = True`. |
-| `add_circuit` | A merger. The makeup of the active (not senior) judges of each case's circuit on the day it was decided: `circuit_median_party`, `circuit_total_party`, `circuit_median_jcs`, `circuit_total_jcs`, and `circuit_judges` (see [Political context](#political-context)). |
+| `add_biographies` | A merger. Each row names one judge (in the column that its `name` parameter names, which is "judge" unless another is set), and gets the columns of that judge's row of the roster, with "judge_" (or another `prefix`) before their names: every attribute, and `age`, `senior`, `designated` (sitting on a court other than the judge's own), and `district_judge`, which depend on the case's year and court. All are numbers (1 and 0 for true and false). Its `columns` parameter names the columns to add, which can be any others of the roster too (such as `judge`, the judge's name, or `president`), and `indicator` names a column that says whether each judge was found. In `Cases` without a `name`, each case names the judges in `panel_judges`, and the columns are numbered by each judge's seat: `judge_name1`, `judge_nid1`, `judge_party1`, and so on for the first judge, `judge_name2` and the rest for the second. Its `lookup` parameter can be a function (of a judge's name, the case's court, and its year) that takes the place of the roster. |
+| `add_judge_jcs` | A merger. `add_biographies` with `jcs` as its only column (`judge_jcs`, or `judge_jcs1` and so on in `Cases`), which needs a roster made with `jcs = True`. |
+| `add_appellate_ideology` | A merger. The ideology of the judges of each case's circuit on the day it was decided: `appellate_{statistic}_{measure}` for each `statistic` ("median" unless "mean" is named too) and `measure` ("party" and "jcs"), and `appellate_judges`, with senior judges if `senior` is true (see [Political context](#political-context)). |
+| `add_trial_court` | A merger. The docket number and judge of the district court whose decision each case reviews (`trial_docket` and `trial_judge`, with `trial_docket_source` and `trial_judge_source`), from the first of these that has them (`sources`): CourtListener's record of the court below (`originating_docket` and `originating_judge`), the district court's own docket in CourtListener's bulk file of dockets (found by the court below and the docket number; its id, `trial_docket_id`, and the judge whose initials end the docket number, `trial_docket_initials`, or else the judge it names; see `courtpy.dockets`), and the opinion (`lower_docket` and `district_judges`, which the `review` rules find). Reading the bulk file takes a few minutes, so it is read only for cases still without a judge, and `dockets_source`, `bulk_folder`, `bulk_date`, and `stream` say which file. It adds what the roster says about the judge: `trial_judge_nid`, `trial_judge_name`, `trial_judge_president`, `trial_judge_party`, and `trial_judge_jcs`. |
+| `add_panel_alignment` | A munger. `panel_majority_party` (in `Cases`), and whether each panel (or, in `Votes`, judge) shares the party of the district judge it reviews (`panel_aligned_trial`, after `add_trial_court`) and of its circuit's majority (`panel_aligned_appellate`, after `add_appellate_ideology`). |
 | `code_panels` | A munger. `panel_names` (the judges who were found, as the roster names them), `panel_found` (how many, to compare with `panel_size`), `judge_name1`, `judge_nid1`, `judge_name2`, `judge_nid2`, and so on (each judge who was found, in the panel's order, with the Federal Judicial Center's name and `nid`), `author_name`, `concurring_names`, and `dissenting_names`, and the composition of the panel: `panel_{attribute}` is the mean of each attribute among its judges. So `panel_woman` is the share who are women, and `panel_party` is the mean party of the presidents who appointed them (from -1, all Democrats, to 1, all Republicans). `panel_age`, `panel_senior`, `panel_designated`, and `panel_district_judge` depend on the case's year and court. The panel's names are read together before they are matched, so `panel_judges` is rewritten (a shared last name in full, when another word of the panel or the author's name tells which judge it is, and without the words that were only first names), and `panel_size` is counted again, each judge once. |
 | `cases_to_votes` | A shaper. Replaces the table of cases with one row for each judge on each case, labeled by "vote_id" (such as "4567890-2"): the case's columns, `case_id`, `judge`, `judge_nid`, `judge_{attribute}`, `colleagues_{attribute}` (the mean among the other judges of the panel), `judge_author`, `judge_concurred`, `judge_dissented`, and for each outcome of the case, `vote_{outcome}`: the outcome, or its opposite if the judge dissented. So `vote_reversal` is whether the judge voted to reverse. Its `outcomes` parameter names the outcomes (by default, every column that starts with "outcome_"). Like every shaper, it takes `label`, `task`, and `groups` for the table that it makes, and must come before the data is split. |
 | `votes_to_cases` | A shaper. Undoes `cases_to_votes`: the rows of each case become one row again, labeled by "case_id", with the case's columns as they were. `judge` and the columns that begin with `judge_`, `colleagues_`, or `vote_` are removed, and each case keeps the other columns of its first row. A case with no judge who was found in the roster has no votes, so it does not come back. Without `label`, a label such as `vote_reversal` becomes the outcome it was made from (`outcome_reversal`), and the groups lose `case_id`. |
 | `cases_to_judges` | A shaper. Makes `Judges`, a table with one row for each judge, labeled by "judge_nid": `judge`, `cases` (how many votes; `count` names it, or "none"), and the means of the columns of numbers and booleans, as `group_rows` takes them, so `vote_reversal` is the share of the judge's votes to reverse, `judge_dissented` the share of the judge's cases with a dissent by the judge, and `type_criminal` the share of the judge's cases that are criminal. Nothing about any one case is kept: text (such as `court` or the cases' names) and ids (such as `case_id`) are left out unless its `keep` parameter names them, or its `how` parameter names a summary for them, as in `{"case_id": "list"}`. Given a table of cases, it makes the votes first, with `roster` and `outcomes`. Without `groups`, the table has none, and without `task`, the task is inferred again, since a vote is now a share. |
 
 `code_panels` and `cases_to_votes` do what a wrangler of
-`lists_to_rows, add_biography, group_rows` would do: they make a row for
+`lists_to_rows, add_biographies, group_rows` would do: they make a row for
 each name that a case lists, find the judge that each name refers to, and
-(for `code_panels`) summarize the rows of each case. Use `add_biography`
+(for `code_panels`) summarize the rows of each case. Use `add_biographies`
 itself for a table that names one judge in each row. For example, to add what is
 known about the author of each opinion to a table of cases:
 
 ```ini
 [wrangler]
-techniques = load_courtlistener, add_biography, drop_text_columns
+techniques = load_courtlistener, add_biographies, drop_text_columns
 
-[add_biography_parameters]
+[add_biographies_parameters]
 name = author
 prefix = author_
 indicator = author_found
@@ -291,7 +300,7 @@ checking (and reporting) every time:
 
 ```python
 print(project.result.history[-2])
-# {'technique': 'add_biography', 'source': '...roster.csv', 'rows': 5212, 'matched': 4980, 'created': ['author_party', ...]}
+# {'technique': 'add_biographies', 'source': '...roster.csv', 'rows': 5212, 'matched': 4980, 'created': ['author_party', ...]}
 ```
 
 Each of them can be among a loader's "coders", so a vote can be the label of a
@@ -308,7 +317,7 @@ print(roster.names([row]), roster.describe(row, court_num = 1, year = 2020))
 A loader passes its coders no parameters, so as coders they use the saved
 roster. To name another, list them as techniques of the wrangler instead
 (after the loader), with a section of parameters for each.
-`add_biography` takes the roster as its `source`, as every merger takes
+`add_biographies` takes the roster as its `source`, as every merger takes
 its other table, and finds a file that is named there as the project's clerk
 finds files: in the current folder, and then in the input folder.
 `code_panels`, `cases_to_votes`, and `cases_to_judges` take it as `roster`, whose path is relative to the folder that the study is
@@ -328,7 +337,7 @@ gets the later one.
 | --- | --- | --- |
 | `add_executive` | `executive_name` and `executive_ideology` (the president's party: -1 for Democratic and 1 for Republican). | `courtpy.politics.executives`, from "instructions/federal/presidents.csv", where a president can be added. |
 | `add_legislature` | `senate_ideology` and `house_ideology`: the median [NOMINATE](https://voteview.com/data) score of the members of each chamber of the Congress then sitting. | `courtpy.politics.legislatures`, from "HSall_members.csv", the ideology of every member of every Congress (Voteview's "Member Ideology" data). |
-| `add_high_court` | `high_court_ideology`: the [Martin-Quinn score](https://mqscores.wustl.edu/measures.php) of the median justice in the Supreme Court's term then sitting (October to September). | `courtpy.politics.high_courts`, from "justices.csv", the score of each justice in each term. |
+| `add_high_court_ideology` | `high_court_ideology`: the median (or, with `statistic = mean`, mean) ideology of the justices of the Supreme Court then sitting. Its `measure` is `martin_quinn` (the default: their [Martin-Quinn scores](https://mqscores.wustl.edu/measures.php) in the term, October to September), `jcs` (the same on the scale of the Judicial Common Space), or `party` (the parties of the presidents who appointed the justices serving on the day). | `courtpy.politics.high_courts`, from "justices.csv", the score of each justice in each term; or, for `party`, the roster of judges. |
 
 Higher scores are more conservative. The sources' current files (about 6
 megabytes) are downloaded the first time, with
@@ -342,24 +351,30 @@ folder.
 
 ```ini
 [wrangler]
-techniques = load_courtlistener, add_executive, add_legislature, add_high_court, add_circuit, drop_text_columns
+techniques = load_courtlistener, add_executive, add_legislature, add_high_court_ideology, add_appellate_ideology, drop_text_columns
+
+[add_high_court_ideology_parameters]
+measure = jcs
+statistic = mean
 ```
 
-`add_circuit` adds the makeup of the whole circuit of each case on the day
-it was decided (for a district court, the circuit that hears its appeals,
-from "instructions/federal/courts.csv"; see `courtpy.courts`). The circuit's
-judges are those of its court of appeals in the roster who were active then:
-appointed, not yet gone, and not senior, since senior judges do not sit en
-banc. It adds `circuit_median_party` and `circuit_total_party` (the median
-and sum of the parties of the presidents who appointed them),
-`circuit_median_jcs` and `circuit_total_jcs` (of their Judicial Common Space
-scores, if the roster was made with `jcs = True`), and `circuit_judges`.
+`add_appellate_ideology` adds the ideology of the whole circuit of each case
+on the day it was decided (for a district court, the circuit that hears its
+appeals, from "instructions/federal/courts.csv"; see `courtpy.courts`). The
+circuit's judges are those of its court of appeals in the roster who were
+serving then: appointed and not yet gone, and not senior unless `senior` is
+true (senior judges hear fewer cases and do not sit en banc). It adds
+`appellate_median_party` (the median party of the presidents who appointed
+them), `appellate_median_jcs` (of their Judicial Common Space scores), and
+`appellate_judges`, or the means too with `statistics = median, mean`.
+`courtpy.judges.court_ideology` makes the same summaries for any court and
+days, which `outcome_by_appellate` draws.
 
-`courtpy.politics.build_table` still makes a table of each year's political
-context (`president_party`, `supreme_court_median`, `supreme_court_min`,
-`supreme_court_max`, `senate_median`, and `house_median`), which
-`load_politics` and `download_politics` load to study the years themselves,
-and which the `merge_keys` technique of `amos` can add to cases by "year".
+`download_mq` and `download_nominate` load the justices' Martin-Quinn scores
+(each justice in each term, or each term's summary with `kind = terms`) and
+the NOMINATE scores of Congress (each Congress's chambers, each year with
+`kind = years`, or each member with `kind = members`), to study the scores
+themselves.
 
 `courtpy.politics.justices` returns the Martin-Quinn score of each justice in
 each term, from the same "justices.csv", with the score put on the scale of
@@ -385,7 +400,7 @@ computes the scores from their sources, which courtpy uses in three ways:
 
 The scores of judges become an attribute of a roster, so the judge techniques
 use them like any other: `code_panels` adds `panel_jcs` (the mean score of
-each panel), and `add_biography` and `cases_to_votes` add `judge_jcs` (and
+each panel), and `add_biographies` and `cases_to_votes` add `judge_jcs` (and
 `colleagues_jcs`). The files that they are computed from (Voteview's NOMINATE
 scores, the dates of senators' service, Wikipedia's lists of circuit judges'
 duty stations, and the justices' Martin-Quinn scores) are downloaded into
@@ -400,8 +415,8 @@ roster.save()
 ```
 
 `medians` has a row for each year, so it can be added to cases by "year" with
-the `merge_keys` technique of `amos`, or be a part of `build_table` (`build_table(common_space = True)`), whose
-columns already start with "jcs_". judicial-common-space downloads the
+the `merge_keys` technique of `amos`. Its columns already start with
+"jcs_". judicial-common-space downloads the
 published archive of scores (about 100 kilobytes) the first time it is
 needed, and keeps its CSV files in "jcs" in courtpy's data folder
 (`courtpy.jcs.download(overwrite = True)` downloads it again).
@@ -411,14 +426,14 @@ needed, and keeps its CSV files in "jcs" in courtpy's data folder
 The [Supreme Court Database](https://scdb.la.psu.edu) codes every case that
 the Supreme Court has decided since its 1946 term: the issue, the direction
 of the decision, what the court did with the decision below, which party won,
-and how each justice voted. `add_scdb` (a merger) adds its coding to parsed
-cases of the Supreme Court, with "scdb_" before the database's names for its
-columns:
+and how each justice voted. `add_scotusdb` (a merger) adds its coding to parsed
+cases of the Supreme Court, with "scotusdb_" before the database's names for
+its columns:
 
 ```ini
 [download_courtlistener_parameters]
 courts = scotus
-coders = code_parties, code_case_type, code_outcome, add_scdb
+coders = code_parties, code_case_type, code_outcome, add_scotusdb
 ```
 
 A case is matched by the database's id for it, which CourtListener records
@@ -430,9 +445,9 @@ records how many cases were matched and the release of the database that was
 used.
 
 The latest release is downloaded from the database's
-[data page](https://scdb.la.psu.edu/data/) the first time, and kept in "scdb"
-in courtpy's data folder (`courtpy.scdb.download(overwrite = True)` looks for
-a newer one). As a technique of the wrangler, `add_scdb` takes a merger's
+[data page](https://scdb.la.psu.edu/data/) the first time, and kept in
+"scotusdb" in courtpy's data folder (`courtpy.scotusdb.download(overwrite = True)` looks for
+a newer one). As a technique of the wrangler, `add_scotusdb` takes a merger's
 parameters: `source` (a file of the database that you downloaded yourself),
 `columns` (such as "issueArea, decisionDirection, partyWinning"), `prefix`,
 and `indicator`, and `on`, `other_on`, and `citations` for the columns to
@@ -440,8 +455,27 @@ match by. The database's
 [online codebook](https://scdb.la.psu.edu/online-codebook/) explains each
 variable.
 
-In Python, `courtpy.scdb.cases` returns the database's table with a row for
-each case, and `courtpy.scdb.votes` its table with a row for each justice in
+`add_high_court_review` (a merger) adds the same coding to cases of the
+lower courts that the Supreme Court reviewed, from the Court's decision of
+each, with `high_court_reviewed` saying which were found. A decision is
+found by its citation in the case's subsequent history
+(`high_court_citations`, which the Lexis-Nexis header rules find), or else,
+with `supreme_court_cases`, by the case's court and docket number among the
+Supreme Court's cases of the courts below (a folder of Supreme Court cases
+downloaded from CourtListener, which records each one's court below and
+docket number there, or a table of them):
+
+```ini
+[add_high_court_review_parameters]
+supreme_court_cases = data/courtlistener_scotus
+columns = caseId, caseDisposition, decisionDirection, partyWinning
+```
+
+The database begins with the 1946 term, and a denial of certiorari has no
+row in it, so only decisions on the merits are found.
+
+In Python, `courtpy.scotusdb.cases` returns the database's table with a row for
+each case, and `courtpy.scotusdb.votes` its table with a row for each justice in
 each case. The Martin-Quinn and Judicial Common Space scores of
 `courtpy.politics.justices` use the database's numbers for the justices, so a
 merger adds each justice's scores to each vote:
@@ -451,7 +485,7 @@ import amos
 import courtpy
 
 votes = amos.mergers.MergeKeys().apply(
-    courtpy.scdb.votes(),
+    courtpy.scotusdb.votes(),
     source = courtpy.politics.justices(),
     on = ["term", "justice"])
 print(votes.data[["caseName", "justiceName", "vote", "martin_quinn", "jcs"]].head())
@@ -632,20 +666,31 @@ courtpy's plots, evaluators, and inferer are `amos` techniques for the
 Courts are labeled with their `feature_name` in "courts.csv" (such as "Tenth
 Circuit"), in the order of the table. A rate in a plot is the share of the
 cases that have a flag (or the mean of a number), measured from the cases
-themselves, so it has no confidence interval; each bar says how many cases
-it counts. The column of a rate is the dataset's label unless "column" is
-set.
+themselves, so it has no confidence interval unless one is asked for (the
+plots of outcomes take "interval", such as 0.95, for a bootstrapped
+interval); each bar says how many cases it counts. The column of a rate is
+the dataset's label unless "column" is set. The plots of outcomes work on
+panels (`Cases`) or votes (`Votes`): "unit" is "panels" or "votes", which is
+"votes" for a table of votes unless it is set.
 
 | Technique | Draws or checks | Needs |
 | --- | --- | --- |
 | `court_rates` | The rate of a column in each court, with the rate of all the courts as a line. | `Cases`. |
 | `cases_over_time` | The number of cases of each court in each year, a panel for each court in the data. | `Cases`, with `year`. |
 | `issues_over_time` | The number of cases with each issue in "issues" (columns of flags, such as `criminal_firearm` or `type_immigration`) in each court in each year, a panel for each court in the data. | `Cases`, with `year`. |
-| `panel_composition` | The rate of a column for each composition of the panel by the parties of the presidents who appointed its judges ("DDD" to "RRR"), split by "by" (such as `type_criminal`). | `Cases`, after `add_biography` or `code_panels`. |
+| `panel_composition` | The rate of a column for each composition of the panel by the parties of the presidents who appointed its judges ("DDD" to "RRR"), split by "by" (such as `type_criminal`). | `Cases`, after `add_biographies` or `code_panels`. |
 | `lower_court_rates` | The rate of a column for each court below (`lower_court_name`), grouped by the court that reviewed it. | `Cases`. |
 | `trends_by_administration` | The yearly rate of a column in each court, with the terms of Democratic and Republican presidents shaded. | `Cases`, with `year`. |
 | `judge_network` | The judges, joined by how often they sat together (or, with "dissents", how often one dissented from the other), colored by party. | `Votes`. |
-| `audit_random_assignment` | Whether the traits of cases that a panel cannot change (such as `type_criminal` and `review_agency`) are balanced across panel compositions within each court and year, with a permutation test. | `Cases`, after `add_biography` or `code_panels`. |
+| `outcome_by_appointing_president` | The rate of a column for each president who appointed the judges (or the panel's majority, with a bar for panels with none), in the order of their terms. | `add_biographies` with `columns` naming `president` (and `party`). |
+| `outcome_by_appointing_party` | The rate of a column for the party of the presidents who appointed the judges (or the panel's majority), split by "by". | `add_biographies` or `code_panels`. |
+| `outcome_by_jcs` | The rate of a column in bins of the judges' Judicial Common Space scores (or the median of the panel's), with a fitted line. | `add_judge_jcs` or `code_panels`. |
+| `outcome_by_behavioral_score` | The rate of a column in bins of the behavioral score named in "score" (such as "reversal", from `add_judge_scores`, or any column), with a fitted line. | The score. |
+| `outcome_by_panel_ideology` | The rate of a column by the number of Republican appointees on the panel, or (`measure = jcs`) in bins of the panel's median Judicial Common Space score. | The panel's parties or scores. |
+| `outcome_by_high_court` | The yearly rate of a column, with the Supreme Court's ideology (`high_court_ideology`, or added with "measure" and "statistic") on a second axis. | `year`. |
+| `outcome_by_appellate` | The yearly rate of a column in each circuit, with the circuit's ideology ("measure", "statistic", and "senior") on a second axis. | `year` and `date_filed`. |
+| `outcome_by_district_judge` | The rate of a column by the party of the district judge whose decision is reviewed, a bar for each party of the panel's majority (or the judge). | `add_trial_court`, and the judges' parties. |
+| `audit_random_assignment` | Whether the traits of cases that a panel cannot change (such as `type_criminal` and `review_agency`) are balanced across panel compositions within each court and year, with a permutation test. | `Cases`, after `add_biographies` or `code_panels`. |
 | `audit_parsing` | How many cases lack a court, a court below, judges, a year, or an outcome, have panels of another size, or have a header's disposition that disagrees with the opinion's stated decision, with examples to read. | `Cases`. |
 | `audit_coverage` | The cases of each court and year against the appeals that the Integrated Database records, and the share that the data has (and of published opinions). | `Cases`, and the database (downloaded, or "source"). |
 | `validate_coding` | How often courtpy's coding agrees with another source's ("pairs", such as `published = idb_published` after `add_idb`), with Cohen's kappa. | `Cases`. |
@@ -656,7 +701,7 @@ set.
 study_workers = "wrangler, artist, critic"
 
 [wrangler]
-techniques = "load_courtlistener, add_biography"
+techniques = "load_courtlistener, add_biographies"
 
 [artist]
 techniques = "court_rates, cases_over_time, issues_over_time, panel_composition"
@@ -736,24 +781,24 @@ and then loads them. Without a `source`, the history records it as "current".
 
 | Loader | Table | Other parameters |
 | --- | --- | --- |
-| `load_roster` | A saved roster of judges (see `courtpy.judges.Roster`). | |
-| `download_biographies` | A roster made from the Federal Judicial Center's files. | `refresh`, `jcs`, `martin_quinn`, `scores`, `rulebook`, and `save` (true, or a path, to save the roster). |
-| `load_scdb`, `download_scdb` | The Supreme Court Database's cases or, with `kind = votes`, each justice's vote in each case. | `kind`, and `refresh` and `session` to download. |
+| `download_biographies` | A roster made from the Federal Judicial Center's files with fjc-biographies. | `refresh`, `jcs`, `martin_quinn`, `scores`, `rules`, and `save` (true, or a path, to save the roster). |
+| `load_scotusdb`, `download_scotusdb` | The Supreme Court Database's cases or, with `kind = votes`, each justice's vote in each case. | `kind`, and `refresh` and `session` to download. |
 | `load_idb`, `download_idb` | The Integrated Database's appeals. | `start_year`, `stop_year`, `district`, `fix_city_spellings`, and `download` (to load) or `refresh` (to download). |
-| `load_politics`, `download_politics` | The political context of each year (see `courtpy.politics.build_table`), or a saved table of years. | `supreme_court`, `congress`, `score`, and `common_space`, and `refresh` and `session` to download. |
+| `download_mq` | The justices' Martin-Quinn scores: each justice in each term, or each term with `kind = terms`. | `kind`, `refresh`, and `session`. |
+| `download_nominate` | The NOMINATE scores of Congress: each Congress's chambers, each year (`kind = years`), or each member (`kind = members`). | `kind`, `score`, `refresh`, and `session`. |
 | `download_jcs` | The Judicial Common Space medians of each year or, with `kind`, the scores of each judge or justice. | `kind`, `refresh`, and `session`. |
 
 ```ini
 [wrangler]
-techniques = load_scdb
+techniques = load_scotusdb
 
-[load_scdb_parameters]
+[load_scotusdb_parameters]
 kind = votes
 label = majority
 ```
 
 To add a reference table's columns to cases instead, use its merger
-(`add_biography`, `add_scdb`, `add_idb`, or `add_executive`).
+(`add_biographies`, `add_scotusdb`, `add_idb`, or `add_executive`).
 
 ## The CourtListener API
 
@@ -886,9 +931,9 @@ courtpy.options._COURT_GROUPS["new_england"] = ("ca1", "mad", "nhd", "med", "rid
 | `ValueError: no courtlistener cases were found in ...` | The loader's source folder has no saved cases. Use `download_courtlistener`, or set "source". |
 | `ModuleNotFoundError: No module named 'statsmodels'` | `logit_sm` (and the other statsmodels models) need statsmodels. Use `logit` for scikit-learn's logistic regression, or `pip install amos[statistics]`. |
 | `KeyError: the label 'outcome_reversal' is not a column of the data` | The label is made by a coder that was not run. Check the "coders" setting. |
-| `FileNotFoundError: there is no roster of judges at ...` | `add_biography`, `code_panels`, and `cases_to_votes` need a roster. Make and save one with `courtpy.judges.Roster.from_fjc().save()`, or name one with the "source" parameter of `add_biography` or the "roster" parameter of the others. |
-| `KeyError: 'add_executive' needs the columns ['date_filed']` | `add_executive`, `add_legislature`, `add_high_court`, and `add_circuit` match each case's date. Set their "date" to the column that has it. |
+| `FileNotFoundError: there is no roster of judges at ...` | `add_biographies`, `code_panels`, and `cases_to_votes` need a roster. Make and save one with `courtpy.judges.Roster.from_fjc().save()`, or name one with the "source" parameter of `add_biographies` or the "roster" parameter of the others. |
+| `KeyError: 'add_executive' needs the columns ['date_filed']` | `add_executive`, `add_legislature`, `add_high_court_ideology`, and `add_appellate_ideology` match each case's date. Set their "date" to the column that has it. |
 | `TypeError: 'merge_keys' cannot match 'year', which is text in the data, with 'year', which is numbers in the other table` | The cases' years are not numbers (as they are in a table that was saved and loaded without `courtpy.Cases.load`). Load the table with `Cases.load` (or `load_cases`), or change the column with a cleaner such as `clean_numbers`. |
-| `KeyError: 'add_scdb' needs the column 'scdb_id' ... or 'citation'` | `add_scdb` matches cases by the Supreme Court Database's ids, which CourtListener records for cases of the Supreme Court, or by their citations. Set its "on" or "citations" to the columns that have them. |
+| `KeyError: 'add_scotusdb' needs the column 'scdb_id' ... or 'citation'` | `add_scotusdb` matches cases by the Supreme Court Database's ids, which CourtListener records for cases of the Supreme Court, or by their citations. Set its "on" or "citations" to the columns that have them. |
 | `ValueError: '...' changes the rows of the data, so it must come before the data is split` | `cases_to_votes` is a shaper, which came after a splitter. Put it in the wrangler (or among a loader's coders). |
 | `ImportError: cannot import 'fairlearn.metrics...'` | A study has "groups" (such as `case_id`, for judges' votes), so the scorecard compares the model across them, which needs fairlearn. Name the scorecard's "metrics", or `pip install amos[fairness]`. |

@@ -105,7 +105,7 @@ def test_judges(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys:
     monkeypatch.setattr(courtpy.judges.Roster, 'from_fjc', from_fjc)
     output = tmp_path / 'roster.csv'
     assert cli.main(['-q', 'judges', '--no-jcs', '--output', str(output)]) == 0
-    assert asked == {'update': False, 'jcs': False, 'martin_quinn': False, 'rulebook': 'judges'}
+    assert asked == {'update': False, 'jcs': False, 'martin_quinn': False, 'rules': None}
     assert output.is_file()
     assert 'A roster of 2 judges was saved' in capsys.readouterr().out
 
@@ -121,7 +121,7 @@ def test_study_commands(capsys: pytest.CaptureFixture[str]) -> None:
         hello = commands.add_parser('hello')
         hello.add_argument('name')
         hello.set_defaults(command = greet, rulebook = 'careers.csv')
-        commands.choices['judges'].set_defaults(rulebook = 'careers.csv')
+        commands.choices['judges'].set_defaults(rules = 'careers.csv')
 
     assert cli.main(['hello', 'court'], prog = 'study', add_commands = add_commands) == 0
     assert capsys.readouterr().out == 'hello court with careers.csv\n'

@@ -1,9 +1,9 @@
 """Adds what is known about the judges that the rows name.
 
 Contents:
-    AddBiography: adds what a roster says about each judge that each row
+    AddBiographies: adds what a roster says about each judge that each row
         names.
-    AddJcs: adds the Judicial Common Space score of each judge that each row
+    AddJudgeJcs: adds the Judicial Common Space score of each judge that each row
         names.
     by_seat: returns columns of each judge of each case, numbered by the
         judge's seat.
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, ClassVar
 
@@ -43,7 +44,7 @@ _WRITTEN: str = '__written__'
 
 
 @dataclasses.dataclass
-class AddBiography(amos.Merger):
+class AddBiographies(amos.Merger):
     """Adds what a roster says about each judge that each row names.
 
     A name, as an opinion writes it (such as "LYNCH"), is matched to a judge
@@ -79,7 +80,7 @@ class AddBiography(amos.Merger):
 
     | Parameter | Meaning |
     | --- | --- |
-    | `source` | The roster: the path of a saved one (looked for in the current folder and then in the clerk's input folder), a roster, or the table of one. Without it, the roster saved in "judges" in `utilities.data_folder()` is used. |
+    | `source` | The roster: the path of a saved one (looked for in the current folder and then in the clerk's input folder), a roster, or the table of one. Without it, the roster saved in "judges" in `utilities.data_folder()` is used, which is made from the Federal Judicial Center's files with fjc-biographies (and saved) if there is none (see `find_roster`). |
     | `columns` | The columns to add. By default, they are the roster's attributes (see `Roster.attributes`) and those that depend on the case: "age", "senior", "designated", and "district_judge" (see `Roster.describe`). All of them are added as numbers (1 and 0 for true and false). Any other column of the roster can be named too, such as "judge" (the judge's name, as the roster reports it), "nid", or "president". |
     | `prefix` | Text to put before the names of the added columns. It is "judge_" unless another is set. |
     | `indicator` | The name of a column to make that says whether each row's judge was found (or, numbered, how many of its judges were). |
@@ -116,9 +117,9 @@ class AddBiography(amos.Merger):
         Args:
             item: the dataset to add columns to.
             source: the roster: a roster, the table of one, or the path of a
-                saved one. Defaults to `None`, in which case the roster saved
-                in "judges" in `utilities.data_folder()` is used. It is not
-                used with `lookup`.
+                saved one. Defaults to `None`, for the roster that
+                `find_roster` finds or makes. It is not used with
+                `lookup`.
             columns: the columns to add: attributes of the judge (see
                 `Roster.described`) or other columns of the roster (or, with
                 `lookup`, names that it returns). Defaults to `None`, in
@@ -337,8 +338,7 @@ class AddBiography(amos.Merger):
 
         Args:
             source: a roster, the table of one, the path of a saved one, or
-                `None` for the roster saved in "judges" in
-                `utilities.data_folder()`.
+                `None` for the roster that `find_roster` finds or makes.
 
         Returns:
             The roster.
@@ -348,17 +348,19 @@ class AddBiography(amos.Merger):
 
 
 @dataclasses.dataclass
-class AddJcs(AddBiography):
+class AddJudgeJcs(AddBiographies):
     """Adds the Judicial Common Space score of each judge that each row names.
 
-    It is `add_biography` with "jcs" as its only column: the score of each
+    It is `add_biographies` with "jcs" as its only column: the score of each
     judge's appointment on the scale of the Judicial Common Space (higher is
     more conservative), which a roster has if it was made with
     `Roster.from_fjc(jcs = True)` (see `courtpy.jcs`). So `Votes` gets
     "judge_jcs", and `Cases` gets "judge_name1", "judge_nid1", and
     "judge_jcs1" for the first judge, and so on for each seat. It takes the
-    parameters of `add_biography`, so "lookup" can be a function that finds
-    each judge's score instead (returning {"jcs": score}).
+    parameters of `add_biographies`, so "lookup" can be a function that finds
+    each judge's score instead (returning {"jcs": score}). It is named
+    `add_judge_jcs` because fjc-biographies' `add_jcs` technique adds the
+    scores to a roster instead.
 
     """
 
@@ -371,11 +373,19 @@ class AddJcs(AddBiography):
 def find_roster(source: Any, clerk: Any = None) -> Roster:
     """Returns the roster that a technique's "source" names.
 
+    Without a source, the roster saved in "judges" in
+    `utilities.data_folder()` is used. If none has been saved, it is made
+    from the Federal Judicial Center's files with fjc-biographies, with each
+    appointment's Judicial Common Space score (see `Roster.from_fjc`), and
+    saved there, so it is made only once. The files are downloaded first if
+    they are missing. If the scores cannot be computed (as when a file they
+    need cannot be downloaded), the roster is made without them, with a
+    warning.
+
     Args:
         source: a roster, the table of one, the path of a saved one (looked
             for in the current folder and then in the clerk's input folder),
-            or `None` for the roster saved in "judges" in
-            `utilities.data_folder()`.
+            or `None` for the saved roster.
         clerk: the file manager of the technique. Defaults to `None`.
 
     Returns:
@@ -383,7 +393,20 @@ def find_roster(source: Any, clerk: Any = None) -> Roster:
 
     """
     if source is None:
-        source = _folder() / _ROSTER_FILE
+        saved = _folder() / _ROSTER_FILE
+        if saved.is_file():
+            return Roster.load(saved)
+        try:
+            roster = Roster.from_fjc(jcs = True)
+        except Exception as error:  # noqa: BLE001
+            warnings.warn(
+                f'the roster of judges was made without Judicial Common '
+                f'Space scores, which could not be computed: {error}',
+                category = amos.AmosWarning,
+                stacklevel = 2)
+            roster = Roster.from_fjc()
+        roster.save(saved)
+        return roster
     return (
         Roster.create(utilities.locate(source, clerk))
         if isinstance(source, str | pathlib.Path)

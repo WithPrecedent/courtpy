@@ -60,8 +60,13 @@ def site(scores: pd.DataFrame, members: pd.DataFrame) -> Site:
 
 
 def test_techniques_are_in_the_library() -> None:
-    for name in ('add_executive', 'add_legislature', 'add_high_court'):
+    for name in ('add_executive', 'add_legislature', 'add_high_court_ideology'):
         assert amos.library.classify(name) == 'merger'
+    for name in ('download_mq', 'download_nominate'):
+        assert amos.library.classify(name) == 'reference_loader'
+    for name in ('load_politics', 'download_politics'):
+        with pytest.raises(ValueError, match = 'not in the library'):
+            amos.library.classify(name)
     assert issubclass(politics.AddExecutive, politics.ByDate)
 
 
@@ -120,6 +125,16 @@ def test_high_courts(scores: pd.DataFrame) -> None:
     assert list(table['start_date'].dt.strftime('%Y-%m-%d')) == ['2020-10-01', '2021-10-01']
     assert list(table['end_date'].dt.strftime('%Y-%m-%d')) == ['2021-09-30', '2022-09-30']
     assert list(table['high_court_ideology']) == [0.961, 1.004]
+    # The mean justice, and the scores on the scale of the Judicial Common
+    # Space, can be summarized instead.
+    means = politics.high_courts(scores, statistic = 'mean')
+    assert means.loc[0, 'high_court_ideology'] == pytest.approx((0.961 + 0.3 + 3.0) / 3)
+    common = politics.high_courts(scores, measure = 'jcs')
+    assert common.loc[0, 'high_court_ideology'] == pytest.approx(politics.justices(scores).query('term == 2020')['jcs'].median())
+    with pytest.raises(ValueError, match = 'measure'):
+        politics.high_courts(scores, measure = 'party')
+    with pytest.raises(ValueError, match = 'statistic'):
+        politics.high_courts(scores, statistic = 'mode')
 
 
 def test_add_executive() -> None:
@@ -158,16 +173,37 @@ def test_add_legislature_and_high_court(scores: pd.DataFrame, members: pd.DataFr
     # A Congress sits until the next one first meets.
     assert list(data['senate_ideology']) == pytest.approx([0.1, 0.1, 0.2, float('nan'), float('nan')], nan_ok = True)
     assert list(data['house_ideology'].iloc[:3]) == pytest.approx([0.1, 0.1, -0.3])
-    data = politics.AddHighCourt().apply(amos.Dataset(cases.copy()), source = politics.high_courts(scores)).data
+    data = politics.AddHighCourtIdeology().apply(amos.Dataset(cases.copy()), source = politics.high_courts(scores)).data
     # A term runs from October to September.
     assert pd.isna(data['high_court_ideology'].iloc[0])
     assert list(data['high_court_ideology'].iloc[3:]) == [0.961, 1.004]
 
 
+def test_add_high_court_ideology_by_party() -> None:
+    # The parties of the presidents who appointed the justices serving on
+    # each day come from a roster.
+    roster = courtpy.judges.Roster(pd.DataFrame({
+        'nid': [1, 2, 3], 'judge': ['A', 'B', 'C'], 'last_name': ['A', 'B', 'C'],
+        'first_name': ['X', 'Y', 'Z'], 'court_num': [99, 99, 99], 'circuit_num': [99, 99, 99],
+        'court_type': ['Supreme Court'] * 3, 'party': [1, 1, -1],
+        'start_date': ['1990-01-01', '1995-01-01', '2000-01-01'],
+        'end_date': [None, '2005-01-01', None],
+        'start_year': [1990, 1995, 2000], 'end_year': [None, 2005, None]}))
+    cases = amos.Dataset(pd.DataFrame({'date_filed': ['1996-01-01', '2003-01-01', '2010-01-01', None]}))
+    data = politics.AddHighCourtIdeology().apply(cases, source = roster, measure = 'party').data
+    assert list(data['high_court_ideology'].iloc[:3]) == [1, 1, 0]
+    data = politics.AddHighCourtIdeology().apply(
+        amos.Dataset(pd.DataFrame({'date_filed': ['2003-01-01']})), source = roster,
+        measure = 'Party', statistic = 'mean', prefix = 'scotus_').data
+    assert data.loc[0, 'scotus_high_court_ideology'] == pytest.approx(1 / 3)
+    with pytest.raises(ValueError, match = 'measure'):
+        politics.AddHighCourtIdeology().apply(cases, measure = 'nominate')
+
+
 def test_add_legislature_downloads_its_source(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
     cases = pd.DataFrame({'date_filed': ['1984-05-01']})
-    data = courtpy.code(cases, ['add_legislature', 'add_high_court']).data
+    data = courtpy.code(cases, ['add_legislature', 'add_high_court_ideology']).data
     assert data.loc[0, 'house_ideology'] == pytest.approx(-0.3)
     assert pd.isna(data.loc[0, 'high_court_ideology'])
 
@@ -251,60 +287,23 @@ def test_download_fails_clearly(site: Site, tmp_path: pathlib.Path) -> None:
         politics.download(tmp_path, session = Site(site.pages, status = 503))
 
 
-def test_build_table(scores: pd.DataFrame, members: pd.DataFrame, tmp_path: pathlib.Path) -> None:
-    assert politics.build_table(False, False).equals(politics.presidents())
-    path = tmp_path / 'justices.csv'
-    scores.to_csv(path, index = False)
-    table = politics.build_table(path, members).set_index('year')
-    assert list(table.columns) == [
-        'president_party', 'supreme_court_median', 'supreme_court_min',
-        'supreme_court_max', 'senate_median', 'house_median']
-    assert table.index.is_monotonic_increasing and table.index.is_unique
-    assert table.loc[2020, 'supreme_court_median'] == 0.961
-    assert table.loc[1981, 'senate_median'] == pytest.approx(0.1)
-    assert pd.isna(table.loc[1981, 'supreme_court_median'])
-    assert table.loc[1981, 'president_party'] == 1
-    assert 'house_median' not in politics.build_table(scores, False).columns
-
-
-def test_build_table_downloads_its_sources(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
-    # With no files, the sources' current files are downloaded, once.
+def test_download_mq_and_nominate(site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
-    table = politics.build_table().set_index('year')
-    assert table.loc[2020, 'supreme_court_median'] == 0.961
-    assert table.loc[1983, 'house_median'] == pytest.approx(-0.3)
-    assert site.headers == {'User-Agent': courtpy.options._USER_AGENT}
-    folder = courtpy.utilities.data_folder() / 'politics'
-    assert sorted(p.name for p in folder.iterdir()) == ['HSall_members.csv', 'justices.csv']
-    asked = len(site.urls)
-    assert politics.build_table(True, True).set_index('year').equals(table)
-    assert len(site.urls) == asked
-    assert list(politics.justices()['justice']) == [117, 117, 111, 108]
-
-
-def test_load_and_download_politics(site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    assert amos.library.classify('load_politics') == 'reference_loader'
-    assert amos.library.classify('download_politics') == 'reference_loader'
-    monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
-    dataset = politics.DownloadPolitics().apply(None, source = str(tmp_path))
-    table = dataset.data.set_index('year')
-    assert table.loc[2020, 'supreme_court_median'] == 0.961
-    assert table.loc[1983, 'house_median'] == pytest.approx(-0.3)
+    justices = politics.DownloadMq().apply(None, source = str(tmp_path)).data
+    assert list(justices['justice']) == [117, 117, 111, 108] and 'jcs' in justices.columns
+    terms = politics.DownloadMq().apply(None, source = str(tmp_path), kind = 'terms').data
+    assert terms.set_index('year').loc[2020, 'supreme_court_median'] == 0.961
+    chambers = politics.DownloadNominate().apply(None, source = str(tmp_path)).data
+    assert list(chambers['congress']) == [97, 98]
+    years = politics.DownloadNominate().apply(None, source = str(tmp_path), kind = 'years').data
+    assert years.set_index('year').loc[1983, 'house_median'] == pytest.approx(-0.3)
+    members = politics.DownloadNominate().apply(None, source = str(tmp_path), kind = 'members').data
+    assert len(members) == 9
+    # Each file is downloaded once, into the "politics" folder.
     assert sorted(p.name for p in (tmp_path / 'politics').iterdir()) == [
         'HSall_members.csv', 'justices.csv']
-    asked = len(site.urls)
-    only = politics.DownloadPolitics().apply(None, source = str(tmp_path), congress = 'false')
-    assert 'house_median' not in only.data.columns
-    assert len(site.urls) == asked
-    politics.DownloadPolitics().apply(
-        None, source = str(tmp_path), supreme_court = False, refresh = True)
-    assert site.urls[asked:] == [VOTEVIEW]
-    # The table is made from the current files, or is a saved one.
-    loaded = politics.LoadPolitics().apply(None, congress = 'false')
-    assert 'supreme_court_median' in loaded.data.columns
-    assert 'house_median' not in loaded.data.columns
-    path = tmp_path / 'years.csv'
-    table.reset_index().to_csv(path, index = False)
-    saved = politics.LoadPolitics().apply(None, source = str(path))
-    assert list(saved.data.columns) == ['year', *table.columns]
-    assert saved.history[-1]['source'] == str(path)
+    assert site.urls.count(VOTEVIEW) == 1
+    politics.DownloadNominate().apply(None, source = str(tmp_path), refresh = 'yes')
+    assert site.urls.count(VOTEVIEW) == 2
+    with pytest.raises(ValueError, match = 'kind'):
+        politics.DownloadNominate().apply(None, source = str(tmp_path), kind = 'senators')

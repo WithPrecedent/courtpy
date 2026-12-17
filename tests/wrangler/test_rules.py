@@ -77,6 +77,17 @@ def test_register_rulebooks(tmp_path: pathlib.Path) -> None:
         rules.register_rulebooks(tmp_path / 'empty')
 
 
+def test_statute_citations() -> None:
+    # The U.S. Code is cited by section, and with subsections and ranges, and
+    # "U.S.C." gets its periods where a citation leaves them out.
+    found = apply(
+        'citations',
+        opinion = 'See 42 USC 1983, 18 U.S.C. § 922(g)(1), and 21 U.S.C §§ 841(a)(1) through 846.')
+    assert found['citations_statute_root'] == '42 U.S.C. 1983; 18 U.S.C. § 922; 21 U.S.C. §§ 841'
+    assert found['citations_statute_full'] == (
+        '42 U.S.C. 1983; 18 U.S.C. § 922(g)(1); 21 U.S.C. §§ 841(a)(1) through 846')
+
+
 def test_review_rules() -> None:
     found = apply(
         'review',
@@ -92,6 +103,18 @@ def test_review_rules() -> None:
         history = '', party = 'JOHN DOE, Petitioner')
     assert found['review_agency'] and found['review_immigration']
     assert not found['review_district'] and found['district_judges'] is None
+    assert found['lower_docket'] is None
+    # The district docket number is found with or without its label, but an
+    # appeal's own number is not taken for it.
+    dockets = {
+        'Appeal from the United States District Court for the Central District of California D.C. No. 2:15-cv-01234-ABC Dean D. Pregerson, District Judge, Presiding': '2:15-cv-01234-ABC',
+        'Appeal from the United States District Court for the Southern District of Florida D.C. Docket No. 1:15-cv-01234-KMM': '1:15-cv-01234-KMM',
+        'No. 19-1234 Appeal from the United States District Court for the Eastern District of Virginia, at Richmond. John A. Gibney, Jr., District Judge. (3:15-cv-00123-JAG)': '3:15-cv-00123-JAG',
+        'No. 19-1234 Appeal from the Northern District of Illinois. No. 15 C 1234 — John Z. Lee, Judge.': '15 C 1234',
+        'No. 19-1234 Appeal from the United States District Court for the District of Maine': None}
+    for opening, docket in dockets.items():
+        found = apply('review', opening_lines = opening, history = '', party = '')
+        assert found['lower_docket'] == docket, opening
     standards = apply('general', opinion = 'We review for plain error. Substantial evidence supports it.')
     assert standards['standard_plain_error'] and standards['standard_named']
     assert standards['standard_substantial_evidence'] and not standards['standard_de_novo']
@@ -230,7 +253,8 @@ def test_built_in_rulebooks_are_valid() -> None:
     for variable in (
         'opinion_reverse', 'criminal_firearm',
         'civil_titlevii', 'constitutional_amend4', 'citations_case',
-        'citations_statute', 'agencies', 'review_district'):
+        'citations_statute', 'citations_statute_root', 'citations_statute_full',
+        'agencies', 'review_district'):
         assert variable in federal.names
     # The header rules are applied by source, not with the federal rules.
     assert 'party1' not in federal.names and 'panel_judges' not in federal.names

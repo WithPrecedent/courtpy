@@ -57,10 +57,11 @@ true:
 
 | Technique | Table | Module |
 | --- | --- | --- |
-| `load_roster`, `download_biographies` | A roster of judges. | `courtpy.judges` |
-| `load_scdb`, `download_scdb` | The Supreme Court Database's cases or votes. | `courtpy.scdb` |
+| `download_biographies` | A roster of judges, made from the Federal Judicial Center's files with fjc-biographies. | `courtpy.judges` |
+| `load_scotusdb`, `download_scotusdb` | The Supreme Court Database's cases or votes. | `courtpy.scotusdb` |
 | `load_idb`, `download_idb` | The Integrated Database's appeals. | `courtpy.fjc_idb` |
-| `load_politics`, `download_politics` | The political context of each year. | `courtpy.politics` |
+| `download_mq` | The justices' Martin-Quinn scores in each term. | `courtpy.politics` |
+| `download_nominate` | The NOMINATE scores of Congress. | `courtpy.politics` |
 | `download_jcs` | The Judicial Common Space scores. | `courtpy.jcs` |
 
 Contents:
@@ -72,7 +73,7 @@ Contents:
     LoadCourtlistener: parses and codes saved CourtListener cases.
     LoadLexisNexis: divides, parses, and codes Lexis-Nexis cases.
     ReferenceLoader: base class for techniques that load a table of
-        reference data, such as `load_scdb` and `download_biographies`.
+        reference data, such as `load_scotusdb` and `download_biographies`.
     SourceLoader: base class for loaders that parse a folder of a source's
         saved cases.
 
@@ -511,7 +512,7 @@ class ReferenceLoader(amos.Loader, abc.ABC):
     Like every loader, it starts a new dataset, so it usually begins a study
     whose rows are what the table describes (such as each justice's vote in
     each case). To add a table's columns to parsed cases, use a merger (such
-    as `add_scdb`) instead.
+    as `add_scotusdb`) instead.
 
     Attributes:
         default_source: the source that is recorded when "source" is not

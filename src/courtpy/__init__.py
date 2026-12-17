@@ -26,7 +26,7 @@ Contents:
 
 from __future__ import annotations
 
-__version__ = '0.7.1'
+__version__ = '0.8.0'
 
 __author__: str = 'Corey Rayburn Yung'
 
@@ -67,8 +67,8 @@ __all__: list[str] = [
     'plots',
     'politics',
     'rules',
-    'scdb',
     'scores',
+    'scotusdb',
     'secrets',
     'shapers',
     'sources',
@@ -103,8 +103,8 @@ from .references import (
     jcs,
     judges,
     politics,
-    scdb,
     scores,
+    scotusdb,
 )
 from .sources import courtlistener, lexis
 from .sources.base import Source
@@ -118,7 +118,7 @@ from .wrangler.parsers import Parser, parse
 # wherever it is in the folders of its part, as `amos` does with its steps.
 for _module in (
         cases, datasets, options, secrets, utilities, courtlistener, lexis,
-        coders, loaders, parsers, rules, shapers, courts, fjc_idb, jcs,
-        judges, politics, scdb, scores, plots, audits, inferers):
+        coders, loaders, parsers, rules, shapers, courts, dockets, fjc_idb,
+        jcs, judges, politics, scotusdb, scores, plots, audits, inferers):
     _short = _module.__name__.rpartition('.')[2]
     sys.modules.setdefault(f'{__name__}.{_short}', _module)

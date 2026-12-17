@@ -3,14 +3,12 @@
 Contents:
     DownloadBiographies: downloads the Federal Judicial Center's files about
         judges and loads the roster that they make.
-    LoadRoster: loads the table of a roster of judges.
     Roster: a table of judges that finds the judge a name refers to.
     build_roster: makes the table of a roster from the Federal Judicial
         Center's files with fjc-biographies.
     download: downloads the Federal Judicial Center's files about judges
         with fjc-biographies.
     _ALIASES: names that some judges signed opinions with, by their numbers.
-    _APPELLATE: the kinds of courts whose judges are on panels of appeals.
     _CATEGORIES: the categories of the Federal Judicial Center's files that
         a roster is made from.
     _DISTRICT_COURT: the Federal Judicial Center's name for a district
@@ -64,8 +62,6 @@ _ALIASES: dict[int, str] = {
     1386716: 'Carolyn Dineen Randall',
     1392271: 'Priscilla Owen',
     7328941: 'Danielle J. Hunsaker'}
-_APPELLATE: frozenset[str] = frozenset({
-    'U.S. Court of Appeals', 'Supreme Court'})
 # The categories of the Federal Judicial Center's files that a roster is made
 # from, which are the names of the parameters of `build_roster` that take
 # them.
@@ -269,8 +265,7 @@ class Roster:
         scores: pd.DataFrame | pathlib.Path | str | None = None,
         jcs: bool = False,
         martin_quinn: bool | pathlib.Path | str = False,
-        rulebook: fjc_biographies.Rulebook | pathlib.Path | str = 'judges') -> (
-            Roster):
+        rules: Any = None) -> Roster:
         """Returns a roster made from the Federal Judicial Center's files.
 
         Any of the files that `folder` lacks is downloaded to it first (see
@@ -305,8 +300,9 @@ class Roster:
                 `jcs` too. The Martin-Quinn website sometimes refuses
                 automated requests, so the file may have to be saved in a
                 browser. Defaults to `False`.
-            rulebook: the rules that code the judges' careers (see
-                `build_roster`). Defaults to "judges".
+            rules: the rules that code the judges' careers (see
+                `build_roster`). Defaults to `None`, for the built-in rules
+                of fjc-biographies.
 
         Returns:
             The roster.
@@ -316,7 +312,7 @@ class Roster:
         files = download(folder, overwrite = update)
         table = build_roster(
             files['service'], files['demographics'], files['career'],
-            scores = scores, rulebook = rulebook)
+            scores = scores, rules = rules)
         named = None if isinstance(martin_quinn, bool) else martin_quinn
         if jcs:
             table = fjc_biographies.add_jcs(
@@ -821,39 +817,6 @@ class Roster:
 
 
 @dataclasses.dataclass
-class LoadRoster(loaders.ReferenceLoader):
-    """Loads the table of a roster of judges.
-
-    The table (see `Roster`), with a row for each court that each judge has
-    served on, starts a study of the judges themselves. Its "source" is the
-    path of a saved roster. Without one, the roster saved in "judges" in
-    `courtpy.utilities.data_folder()` is used (see `Roster.load`). To add
-    what a roster says about judges to cases, use `add_biography` or
-    `code_panels` instead.
-
-    """
-
-    """ Public Methods """
-
-    def load(self, source: Any, **kwargs: Any) -> pd.DataFrame:
-        """Returns the table of a saved roster.
-
-        Args:
-            source: the path of a saved roster, or "current" for the roster
-                saved in "judges" in `utilities.data_folder()`.
-            **kwargs: not used.
-
-        Raises:
-            FileNotFoundError: if there is no roster at the path.
-
-        Returns:
-            The roster's table.
-
-        """
-        return Roster.load(self._locate(source)).data
-
-
-@dataclasses.dataclass
 class DownloadBiographies(loaders.ReferenceLoader):
     """Downloads the Federal Judicial Center's files and loads their roster.
 
@@ -875,7 +838,7 @@ class DownloadBiographies(loaders.ReferenceLoader):
         scores: pathlib.Path | str | None = None,
         jcs: bool | str = False,
         martin_quinn: bool | pathlib.Path | str = False,
-        rulebook: str = 'judges',
+        rules: Any = None,
         save: bool | pathlib.Path | str = False,
         **kwargs: Any) -> pd.DataFrame:
         """Downloads the files and returns the table of the roster they make.
@@ -891,8 +854,10 @@ class DownloadBiographies(loaders.ReferenceLoader):
                 score as "jcs". Defaults to `False`.
             martin_quinn: whether to add the justices' Martin-Quinn scores,
                 or the path of the file of them. Defaults to `False`.
-            rulebook: the rules that code the judges' careers. Defaults to
-                "judges".
+            rules: the rules that code the judges' careers (a file or
+                folder of rules, or anything else that
+                `amos.parsers.Rulebook.create` takes). Defaults to `None`,
+                for the built-in rules of fjc-biographies.
             save: whether to save the roster where the techniques look for
                 it (see `Roster.save`), or the path to save it to. Defaults
                 to `False`.
@@ -910,7 +875,7 @@ class DownloadBiographies(loaders.ReferenceLoader):
                 scores, self._get_clerk()),
             jcs = utilities.to_bool(jcs),
             martin_quinn = False if chosen is None else chosen,
-            rulebook = rulebook)
+            rules = rules)
         target = self._choose(save)
         if target is True:
             roster.save()
@@ -928,15 +893,15 @@ def build_roster(
     career: pd.DataFrame | pathlib.Path | str | None = None,
     *,
     scores: pd.DataFrame | pathlib.Path | str | None = None,
-    rulebook: fjc_biographies.Rulebook | pathlib.Path | str = 'judges') -> (
-        pd.DataFrame):
+    rules: Any = None) -> pd.DataFrame:
     """Makes the table of a roster from the Federal Judicial Center's files.
 
     The files are those of the Biographical Directory of Article III Federal
     Judges that are organized by category (see `download`). The table is the
     roster that `fjc_biographies.build_roster` makes, with one row for each
-    court that each judge has served on, and the two columns that courtpy
-    adds to find the judges of cases. Among its columns are:
+    court that each judge has served on, the ways of writing each judge's
+    name that `fjc_biographies.AddNameVariations` adds, and the two columns
+    that courtpy adds to find the judges of cases. Among its columns are:
 
     | Column | Meaning |
     | --- | --- |
@@ -944,10 +909,10 @@ def build_roster(
     | `judge` | The judge's name, as the center reports it. |
     | `last_name`, `first_name`, `middle_name`, `suffix` | Its parts. |
     | `aliases` | Other names that opinions use for the judge. Added by courtpy. |
-    | `name_first_middle_last`, ... | The name written in the ways that fjc-biographies writes it, for matching it against other sources. |
+    | `name_first_middle_last`, ... | The name written in the ways that fjc-biographies writes it, for matching it against other sources. Added by courtpy with fjc-biographies. |
     | `sequence` | The center's number for the order of the judge's service on the court among the judge's. |
     | `court`, `court_type` | The court's name and its type. |
-    | `court_num` | The number that the federal rules give a court of appeals or the Supreme Court. Missing for other courts. Added by courtpy. |
+    | `court_num` | courtpy's number for the court, from its name in the table of federal courts (see `courtpy.courts`): 1 to 13 for the courts of appeals, 99 for the Supreme Court, and the district courts' numbers (such as 1068 for the Eastern District of Pennsylvania), so that a district judge whose decision is reviewed can be found (see `add_trial_court`). Missing for a court that the table lacks. Added by courtpy. |
     | `circuit_num` | The number of the court's circuit: its own `court_num`, or for a district court, that of its state. |
     | `start_date`, `end_date`, `senior_date` | The dates the judge's service on the court began (with a commission or a recess appointment) and ended, and the judge took senior status. |
     | `start_year`, `end_year`, `senior_year` | Their years. `end_year` is missing for a judge who is still serving. |
@@ -965,10 +930,10 @@ def build_roster(
     last appointment.
 
     If `career` is passed, the judge's career is the column "career" (each
-    position on its own line), and each variable that `rulebook` makes from
-    it is a column too. The "judges" rulebook of fjc-biographies makes
-    "prosecutor", "public_defender", "law_clerk", "supreme_court_clerk",
-    "solicitor_general", and "law_professor".
+    position on its own line), and each variable that `rules` makes from it
+    (with `fjc_biographies.ParseCareer`) is a column too. The built-in rules
+    of fjc-biographies make "prosecutor", "public_defender", "law_clerk",
+    "supreme_court_clerk", "solicitor_general", and "law_professor".
 
     Args:
         service: the file of federal judicial service
@@ -982,10 +947,11 @@ def build_roster(
             with the `merge_keys` technique of `amos`. If it has more than
             one row for a judge, the first is used, and a column whose name
             the roster already has is left out. Defaults to `None`.
-        rulebook: the rules that code careers: a rulebook of fjc-biographies,
-            or the name of one of its built-in rulebooks or the path of a CSV
-            file. Its rules search the section "career", which has each
-            position that a judge held on its own line. Defaults to "judges".
+        rules: the rules that code careers: a CSV file or folder of rules,
+            or anything else that `amos.parsers.Rulebook.create` takes. They
+            search the section "career", which has each position that a
+            judge held on its own line. Defaults to `None`, for the built-in
+            rules of fjc-biographies ("employment").
 
     Raises:
         KeyError: if a file lacks a column that is needed.
@@ -997,10 +963,11 @@ def build_roster(
             service.
 
     """
-    roster = fjc_biographies.build_roster(
-        service, demographics, career, rulebook = rulebook)
-    numbers = _number_courts(
-        roster.loc[roster['court_type'].isin(_APPELLATE), 'court'])
+    roster = fjc_biographies.build_roster(service, demographics, career)
+    roster = fjc_biographies.names.add_permutations(roster)
+    if career is not None:
+        roster = fjc_biographies.ParseCareer().parse(roster, rules = rules)
+    numbers = _number_courts(roster['court'].dropna().astype(str))
     court_num = roster['court'].map(numbers).astype('Int64')
     # A court of appeals or the Supreme Court is the circuit of its own cases,
     # as `Roster.match` compares them, so its circuit is its number.
@@ -1090,18 +1057,19 @@ def _number_courts(courts: Iterable[str]) -> dict[str, int]:
     """Returns the numbers that the federal rules give courts.
 
     The numbers come from the rules that make "court_num" for cases from the
-    names in the table of federal courts (see `rules.make_court_rules`), so
-    a judge's court and a case's court always have the same number.
+    Federal Judicial Center's names in the table of federal courts (see
+    `rules.make_court_rules`), so a judge's court and a case's court always
+    have the same number.
 
     Args:
-        courts: the Federal Judicial Center's names of courts of appeals and
-            the Supreme Court.
+        courts: the Federal Judicial Center's names of courts.
 
     Returns:
         The number of each court that the rules number, by its name.
 
     """
-    numbering = amos.parsers.Rulebook.create(rules.make_court_rules())
+    numbering = amos.parsers.Rulebook.create(
+        rules.make_court_rules(names = ('fjc_name',)))
     names = list(dict.fromkeys(courts))
     found = numbering.apply(
         pd.DataFrame({'court': pd.Series(names, dtype = 'str')}))

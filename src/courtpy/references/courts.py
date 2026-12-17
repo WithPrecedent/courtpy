@@ -24,7 +24,7 @@ instead (see `court_numbers_by_courtlistener_name` and
 it.
 
 `circuits` finds the circuit of each case in a table of cases, which
-`add_circuit` uses.
+`add_appellate_ideology` uses.
 
 Contents:
     circuits: returns the number of the circuit of each case.

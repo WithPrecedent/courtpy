@@ -8,10 +8,10 @@ they need no model.
 
 | Technique | Checks | Needs |
 | --- | --- | --- |
-| `audit_random_assignment` | Whether the traits of cases (such as their types, and whether they review an agency) are balanced across the compositions of their panels within each court in each year, as random assignment of panels would make them. | `Cases`, with the judges' parties (from `add_biography` or `code_panels`). |
+| `audit_random_assignment` | Whether the traits of cases (such as their types, and whether they review an agency) are balanced across the compositions of their panels within each court in each year, as random assignment of panels would make them. | `Cases`, with the judges' parties (from `add_biographies` or `code_panels`). |
 | `audit_parsing` | How many cases lack what the rules should find (the court, the court below, the judges, the year, or the outcome), have panels of another size, or have a header's disposition that disagrees with the decision that the opinion states, with examples to read. | `Cases`. |
 | `audit_coverage` | How many cases of each court in each year the data has, against the appeals that the Federal Judicial Center's Integrated Database records, and so how much of each court's work it covers. | `Cases` of the courts of appeals, with "year". |
-| `validate_coding` | How often courtpy's coding agrees with another source's (such as the Integrated Database after `add_idb`, or the Supreme Court Database after `add_scdb`): the share of cases on which they agree and Cohen's kappa. | `Cases`, with both columns of each pair. |
+| `validate_coding` | How often courtpy's coding agrees with another source's (such as the Integrated Database after `add_idb`, or the Supreme Court Database after `add_scotusdb`): the share of cases on which they agree and Cohen's kappa. | `Cases`, with both columns of each pair. |
 
 Contents:
     AuditCoverage: compares the cases of each court in each year with the

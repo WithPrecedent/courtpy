@@ -222,7 +222,7 @@ def _add_commands(commands: Any) -> None:
     scores.set_defaults(command = _scores)
     # The roster of judges codes their careers with the study's rules.
     commands.choices['judges'].set_defaults(
-        rulebook = str(INSTRUCTIONS / 'careers.csv'))
+        rules = str(INSTRUCTIONS / 'careers.csv'))
 
 
 def _scores(arguments: argparse.Namespace) -> int:

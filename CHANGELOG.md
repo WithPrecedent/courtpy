@@ -4,6 +4,117 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.8.0
+
+### Added
+
+* `add_trial_court` adds the docket number and judge of the district court
+  whose decision each appeal reviews (`trial_docket`, `trial_judge`, and
+  where each was found), from CourtListener's record of the court below or
+  else from the opinion, and what the roster says about the judge
+  (`trial_judge_nid`, `trial_judge_name`, `trial_judge_president`,
+  `trial_judge_party`, and `trial_judge_jcs`). CourtListener downloads (from
+  the API and the bulk data) now keep the docket's "originating court
+  information", so its cases have `originating_docket` and
+  `originating_judge`. It looks in CourtListener's record first, then in
+  the district court's own docket in the bulk file of dockets (as
+  `add_district_docket` did, giving `trial_docket_id`,
+  `trial_docket_initials`, and the judge of the initials or else of the
+  docket), and then in the opinion (`lower_docket` and `district_judges`).
+  `sources` names the places and their order, and `dockets_source`,
+  `bulk_folder`, `bulk_date`, and `stream` the bulk file.
+* The `review` rules find the district docket number (`lower_docket`) in
+  two more forms: in parentheses without a label (the Fourth and D.C.
+  Circuits' "(3:15-cv-00123-JAG)") and the Northern District of Illinois's
+  "No. 15 C 1234" before the judge (the Seventh Circuit).
+* `add_panel_alignment` adds `panel_majority_party` and whether each panel
+  (or, in `Votes`, judge) shares the party of the district judge it reviews
+  (`panel_aligned_trial`) and of its circuit's majority
+  (`panel_aligned_appellate`).
+* `add_high_court_review` adds the Supreme Court Database's coding of the
+  Supreme Court's decision of each lower-court case that it reviewed, found
+  by the citation in the case's subsequent history (`high_court_citations`,
+  which the Lexis-Nexis header rules now find) or by the case's docket
+  number among `supreme_court_cases` (a folder or table of the Court's
+  cases from CourtListener). `high_court_reviewed` says which were found.
+* `download_mq` and `download_nominate` load the justices' Martin-Quinn
+  scores and the NOMINATE scores of Congress, to study the scores
+  themselves.
+* Plots of outcomes by the judges, each of panels (`Cases`) or votes
+  (`Votes`), with optional bootstrapped intervals (`interval`):
+  `outcome_by_appointing_president`, `outcome_by_appointing_party`,
+  `outcome_by_jcs`, `outcome_by_behavioral_score`,
+  `outcome_by_panel_ideology` (by the panel's party or Judicial Common
+  Space score), `outcome_by_high_court` and `outcome_by_appellate` (over
+  time, with the ideology of the Supreme Court or of each circuit), and
+  `outcome_by_district_judge`.
+* `courtpy.judges.court_ideology` summarizes the ideology of a court's
+  judges on each day, `courtpy.judges.majority_party` the party of each
+  panel's majority, and `courtpy.judges.find_roster` finds the saved roster
+  or makes one.
+
+### Changed
+
+* **Breaking:** citations of the U.S. Code are in two columns of their own,
+  not in `citations_statute`: `citations_statute_root` (by section, such as
+  "18 U.S.C. § 922") and `citations_statute_full` (with subsections, ranges,
+  and "et seq.", such as "18 U.S.C. § 922(g)(1)" or "18 U.S.C. §§
+  3553(a)-3554(b)"). `citations_statute` keeps the other statutes and rules.
+  A citation that leaves the periods out of "U.S.C." (as in "42 USC 1983")
+  is written with them in both columns ("42 U.S.C. 1983").
+* **Breaking:** renamed techniques: `add_biography` is `add_biographies`,
+  `add_jcs` is `add_judge_jcs` (fjc-biographies' own `add_jcs` technique,
+  which adds scores to a roster, had taken its name in the library),
+  `add_circuit` is `add_appellate_ideology`, `add_high_court` is
+  `add_high_court_ideology`, `add_scdb` is `add_scotusdb`, `load_scdb` and
+  `download_scdb` are `load_scotusdb` and `download_scotusdb`, and the
+  module `courtpy.scdb` is `courtpy.scotusdb` (with "scotusdb_" before the
+  database's columns, and its files kept in "scotusdb" in the data folder).
+* **Breaking:** `add_appellate_ideology` adds `appellate_median_party`,
+  `appellate_median_jcs`, and `appellate_judges` (was `circuit_median_party`,
+  `circuit_total_party`, and so on), and takes `measures`, `statistics`
+  ("median", "mean", or both), and `senior` (whether to count senior judges).
+* `add_high_court_ideology` takes `measure` ("martin_quinn", "jcs", or
+  "party", the parties of the presidents who appointed the justices serving
+  on the day) and `statistic` ("median" or "mean").
+  `courtpy.politics.high_courts` takes them too.
+* courtpy needs fjc-biographies 0.2.0 and amos 0.11.2 or later. The roster
+  writes the judges' names with fjc-biographies' `AddNameVariations` and
+  codes careers with its `ParseCareer`, so **breaking:** `build_roster`,
+  `Roster.from_fjc`, and `download_biographies` take `rules` (was
+  `rulebook`), whose built-in rules are fjc-biographies' "employment"
+  (was "judges"), and `courtpy judges` takes `--rules`.
+* The roster numbers every court in the table of federal courts in
+  `court_num`, district courts included, so the district judge whose
+  decision is reviewed can be found.
+* Without a saved roster, the techniques make one with fjc-biographies (with
+  the judges' Judicial Common Space scores) and save it, instead of failing.
+* The documentation of `add_judge_scores` and `add_court_scores` explains
+  what the scores are for: measured from training cases, and added to test
+  cases.
+* courtpy's development status is Beta, and `CITATION.cff` and the README's
+  citation give 0.8.0.
+
+### Removed
+
+* **Breaking:** `load_roster` (the techniques and `download_biographies`
+  make the roster with fjc-biographies), `load_politics`,
+  `download_politics`, and `courtpy.politics.build_table`.
+* **Breaking:** `add_district_docket` is part of `add_trial_court` (its
+  "dockets" place), and `courtpy.dockets.AddDistrictDocket` is
+  `courtpy.dockets.district_dockets`, a function that returns each case's
+  district docket ("id", "judge", "initials", and "initials_judge") and the
+  table of initials, with `read_dockets`, which reads the bulk file.
+
+### Changed in the template
+
+* The repository follows snickerdoodle 0.5.2. The API reference has a page
+  for each public object, under the name it is imported by (such as
+  `courtpy.Cases`), and no pages for modules or for `Project` (which is
+  `amos.Project`). Section markers are no longer shown as the descriptions
+  of attributes, and the pages show the public methods that classes inherit.
+* CI tests Python 3.15 too.
+
 ## 0.7.1
 
 ### Fixed

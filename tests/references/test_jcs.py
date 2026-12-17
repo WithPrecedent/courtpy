@@ -12,7 +12,7 @@ import pytest
 from conftest import Site
 
 import courtpy
-from courtpy import jcs, politics
+from courtpy import jcs
 
 PAGE = 'https://epstein.wustl.edu/jcs'
 ARCHIVE = 'https://epstein.wustl.edu/s/JCS2024.zip'
@@ -128,13 +128,6 @@ def test_medians(site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.
     monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
     assert jcs.medians().equals(jcs.medians(path))
     assert site.urls == [PAGE, ARCHIVE]
-
-
-def test_build_table_adds_medians() -> None:
-    table = politics.build_table(False, False, common_space = MEDIANS).set_index('year')
-    assert 'jcs_house_median' in table.columns and 'president_party' in table.columns
-    assert table.loc[1933, 'president_party'] == -1
-    assert table.loc[1925, 'jcs_house_median'] == 0.26
 
 
 def test_download_jcs(site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

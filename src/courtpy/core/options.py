@@ -40,7 +40,7 @@ Contents:
     _PDF_DELAY: seconds between requests for opinions' PDFs to one court's
         website.
     _SCDB_FILES: the part of the name of each file of the Supreme Court
-        Database that courtpy uses, by what `courtpy.scdb` calls each.
+        Database that courtpy uses, by what `courtpy.scotusdb` calls each.
     _SCDB_LINK: the words of the links to those files on the page of a
         release of the Supreme Court Database.
     _SCDB_PAGE: address of the page that links to the releases of the

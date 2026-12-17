@@ -29,7 +29,7 @@ courtpy reads, rather than rules:
   `courtpy.courts`). The header rules find each case's court with it (by
   CourtListener's id, or by the names in a Lexis-Nexis header) and the
   court whose decision is reviewed (by the names in the history), so a court
-  added to it is found without changing the rules, and `add_circuit` finds
+  added to it is found without changing the rules, and `add_appellate_ideology` finds
   each case's circuit with it.
 * `agencies.csv` is a topic of rules of its own (below), and the header
   rules are made from it too, to find the agencies named in each party and
@@ -51,7 +51,7 @@ courtpy reads, rather than rules:
 | `civil` | `general/civil.csv`, `federal/civil.csv` | Finds the civil issues discussed: general civil issues (`civil_...`), torts (`tort_...`), contracts (`contract_...`), intellectual property (`ip_...`), and writs (`writ_...`). Each prefix is a case type (see `code_case_type`), so a new prefix (such as `immigration_`) is a case type too. |
 | `constitutional` | `general/constitutional.csv` | Finds the constitutional issues discussed (`constitutional_...`). |
 | `criminal` | `general/criminal.csv`, `federal/criminal.csv` | Finds the criminal issues discussed (`criminal_...`). |
-| `review` | `federal/review.csv` | Finds what kind of review an appeal is: from a federal district court (`review_district`), of an agency (`review_agency`), or of the Board of Immigration Appeals or an immigration judge (`review_immigration`). For an appeal from a district court, it finds the district judge as the opening names them, in parentheses after the court (the Second Circuit's "(Brodie, J.)"), or in a footnote (the Eighth Circuit's "The Honorable John A. Jarvey, Chief Judge, United States District Court ...") (`district_text`), and their name (`district_judges`), and the docket number of the case in the court below with any initials of its judges (`lower_docket`, such as "6:20-cr-00025-CEM-DCI-1", which `add_district_docket` finds the judge of). |
+| `review` | `federal/review.csv` | Finds what kind of review an appeal is: from a federal district court (`review_district`), of an agency (`review_agency`), or of the Board of Immigration Appeals or an immigration judge (`review_immigration`). For an appeal from a district court, it finds the district judge as the opening names them, in parentheses after the court (the Second Circuit's "(Brodie, J.)"), or in a footnote (the Eighth Circuit's "The Honorable John A. Jarvey, Chief Judge, United States District Court ...") (`district_text`), and their name (`district_judges`), and the docket number of the case in the court below with any initials of its judges (`lower_docket`, such as "6:20-cr-00025-CEM-DCI-1", which `add_trial_court` finds the judge of in the district court's own docket). |
 | `agencies` | `federal/agencies.csv` | Finds every federal agency that the caption, the history, or the opinion names (`agencies`), by its name or a common abbreviation, as the agencies' names separated by "; " (such as "Internal Revenue Service; United States Tax Court"). The agencies are those of the Federal Judicial Center's Integrated Database (as [fjc-idb](https://github.com/WithPrecedent/fjc_idb) lists them), and each rule's note gives fjc-idb's code. |
 
 Each topic's rules are its `general` file and then its `federal` file, in

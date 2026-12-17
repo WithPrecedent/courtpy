@@ -7,41 +7,58 @@ and how each justice voted, among much else. Its online codebook explains
 each variable.
 
 `download` gets the latest release from https://scdb.la.psu.edu/data/ and
-keeps it outside of projects (in "scdb" in `courtpy.utilities.data_folder()`).
+keeps it outside of projects (in "scotusdb" in
+`courtpy.utilities.data_folder()`).
 `cases` returns its table with a row for each case, and `votes` its table
 with a row for each justice in each case. Both keep the database's names for
 their columns (such as "issueArea" and "decisionDirection"), so the codebook
 applies to them as it is.
 
-`add_scdb` (an `amos.Merger`, which is added to the `amos` library as soon
-as courtpy is imported) adds the database's columns to parsed cases of the
-Supreme Court, with "scdb_" before their names. A case is matched by the
-database's id for it, which CourtListener records ("scdb_id"), or else by
-one of its citations:
+Two mergers (`amos.Merger` techniques, which are added to the `amos`
+library as soon as courtpy is imported) add the database's columns to
+parsed cases, with "scotusdb_" before their names:
+
+* `add_scotusdb` adds them to cases of the Supreme Court itself. A case is
+  matched by the database's id for it, which CourtListener records
+  ("scdb_id"), or else by one of its citations.
+* `add_high_court_review` adds them to cases of the lower courts that the
+  Supreme Court reviewed, from the Supreme Court's decision of each: the
+  decision is found by its citation in the case's subsequent history, or by
+  the case's docket number in the records of the Supreme Court's cases of
+  the courts below (see `AddHighCourtReview`). "high_court_reviewed" says
+  which cases were found.
 
 ```python
 import courtpy
 
 cases = courtpy.parse("data/courtlistener")
-dataset = courtpy.code(cases, "add_scdb", parameters = {
-    "add_scdb": {"columns": "issueArea, decisionDirection, partyWinning"}})
+dataset = courtpy.code(cases, "add_scotusdb", parameters = {
+    "add_scotusdb": {"columns": "issueArea, decisionDirection, partyWinning"}})
 ```
 
-`load_scdb` and `download_scdb` (reference loaders, see
+`load_scotusdb` and `download_scotusdb` (reference loaders, see
 `courtpy.loaders.ReferenceLoader`) start a study of the database itself,
 such as of how the justices vote ("kind" set to "votes").
 
 Contents:
-    AddScdb: adds the Supreme Court Database's columns to each case.
-    DownloadScdb: downloads the Supreme Court Database and loads its cases
-        or votes.
-    LoadScdb: loads the Supreme Court Database's table of cases or of votes.
+    AddHighCourtReview: adds the Supreme Court Database's columns of the
+        Supreme Court's decision of each case that it reviewed.
+    AddScotusdb: adds the Supreme Court Database's columns to each case of
+        the Supreme Court.
+    DownloadScotusdb: downloads the Supreme Court Database and loads its
+        cases or votes.
+    LoadScotusdb: loads the Supreme Court Database's table of cases or of
+        votes.
     cases: returns the database's table with a row for each case.
     download: downloads the latest release of the database.
     votes: returns the database's table with a row for each justice in each
         case.
     _CITATIONS: the columns of the database with the citations of a case, in
         the order in which they are tried.
+    _DOCKET_LABEL: pattern for the words before a docket number, which
+        `_docket` removes.
+    _DOCKET_SYMBOLS: pattern for everything in a docket number other than
+        letters, digits, and hyphens, which `_docket` removes.
     _SEPARATORS: pattern for the text between the citations of a case in a
         table of parsed cases.
     _SYMBOLS: pattern for everything in a citation other than letters and
@@ -65,13 +82,17 @@ from ..core import options, utilities
 from ..wrangler import loaders
 
 _CITATIONS: tuple[str, ...] = ('usCite', 'sctCite', 'ledCite', 'lexisCite')
+_DOCKET_LABEL: re.Pattern[str] = re.compile(
+    r'^\s*(?:(?:D\.\s?C\.|DOCKET|CASE|CIVIL|CRIMINAL|ACTION)\s+)*NOS?\.?\s*:?\s*',
+    re.IGNORECASE)
+_DOCKET_SYMBOLS: re.Pattern[str] = re.compile(r'[^A-Z0-9\-]')
 _SEPARATORS: re.Pattern[str] = re.compile(r'[;\n]')
 _SYMBOLS: re.Pattern[str] = re.compile(r'[^A-Z0-9]')
 
 
 @dataclasses.dataclass
-class AddScdb(amos.Merger):
-    """Adds the Supreme Court Database's columns to each case.
+class AddScotusdb(amos.Merger):
+    """Adds the Supreme Court Database's columns to each case of the Court.
 
     Each case is matched to the database's row for it: the row with the
     case's id in the database ("scdb_id", which CourtListener records for
@@ -89,7 +110,7 @@ class AddScdb(amos.Merger):
     | --- | --- |
     | `source` | The database's table of cases: the path of its file (looked for in the current folder and then in the clerk's input folder), or a table. Without it, the latest release is used, which is downloaded unless it was before (see `download`). |
     | `columns` | The columns of the database to add, by its names for them (such as "issueArea"). By default, they are all of them. |
-    | `prefix` | Text to put before the names of the added columns. It is "scdb_" unless another is set. |
+    | `prefix` | Text to put before the names of the added columns. It is "scotusdb_" unless another is set. |
     | `indicator` | The name of a column to make that says whether each case was found in the database. |
     | `on`, `other_on` | The columns of the cases and of the database with the database's id of each case. They are "scdb_id" and "caseId" unless others are set. |
     | `citations` | The column of the cases with their citations. It is "citation" unless another is set. |
@@ -107,7 +128,7 @@ class AddScdb(amos.Merger):
         *,
         source: Any = None,
         columns: Sequence[str] | str | None = None,
-        prefix: str | None = 'scdb_',
+        prefix: str | None = 'scotusdb_',
         **kwargs: Any) -> amos.Dataset:
         """Adds the database's columns for each case of `item`.
 
@@ -120,7 +141,7 @@ class AddScdb(amos.Merger):
                 text with commas between their names. Defaults to `None`,
                 for all of them.
             prefix: text to put before the names of the added columns.
-                Defaults to "scdb_".
+                Defaults to "scotusdb_".
             **kwargs: other parameters of the mergers of `amos` (such as
                 "indicator"), and those of `match`.
 
@@ -233,7 +254,195 @@ class AddScdb(amos.Merger):
 
 
 @dataclasses.dataclass
-class LoadScdb(loaders.ReferenceLoader):
+class AddHighCourtReview(AddScotusdb):
+    """Adds the database's columns of the Supreme Court's decision of a case.
+
+    Each case of a lower court that the Supreme Court reviewed is matched to
+    the database's row for the Supreme Court's decision, and gets its
+    columns (such as "scotusdb_caseDisposition", what the Court did with the
+    decision below, and "scotusdb_decisionDirection"), with
+    "high_court_reviewed" (or the column that "indicator" names) saying
+    which cases were found. A decision is found in two ways, the first that
+    finds one being used:
+
+    1. By the Supreme Court's citations in the case's subsequent history
+       ("high_court_citations", which the header rules find in a
+       Lexis-Nexis case's "SUBSEQUENT HISTORY", such as "Reversed by United
+       States v. Booker, 543 U.S. 220"), as `add_scotusdb` matches
+       citations.
+    2. By the case's docket number, among "supreme_court_cases": cases of the
+       Supreme Court with the database's id ("scdb_id"), their court below
+       ("lower_court_num"), and their docket number there
+       ("originating_docket"), as CourtListener records them (see
+       `courtpy.courtlistener.read_case`). A case is matched if its court
+       ("court_num") is the court below of one of them and one of its docket
+       numbers ("docket_numbers" or "docket_number") is the same, leaving
+       out "No." and punctuation.
+
+    The database begins with the 1946 term, so earlier reviews are not
+    found. A case that the Court only declined to review (a denial of
+    certiorari) has no row in the database. Like every merger of `amos`, it
+    never adds, removes, or reorders rows, and records how many cases it
+    matched in the dataset's history. It takes the parameters of
+    `add_scotusdb` and these:
+
+    | Parameter | Meaning |
+    | --- | --- |
+    | `citations` | The column of the cases with the Supreme Court's citations of them. It is "high_court_citations" unless another is set. |
+    | `supreme_court_cases` | The cases of the Supreme Court whose dockets in the courts below are matched: a table, the path of a CSV file of one, or a folder of cases downloaded from CourtListener (such as with `courts = ["scotus"]`). Without it, only citations are matched. |
+    | `dockets`, `court` | The columns of the cases with their docket numbers and courtpy's number for their courts. They are "docket_numbers" (or else "docket_number") and "court_num" unless others are set. |
+
+    """
+
+    """ Public Methods """
+
+    def apply(
+        self,
+        item: amos.Dataset,
+        *,
+        source: Any = None,
+        columns: Sequence[str] | str | None = None,
+        prefix: str | None = 'scotusdb_',
+        indicator: str | None = 'high_court_reviewed',
+        **kwargs: Any) -> amos.Dataset:
+        """Adds the database's columns of the decision of each case of `item`.
+
+        Args:
+            item: the dataset of parsed cases of the lower courts.
+            source: the database's table of cases, or the path of its file.
+                Defaults to `None`, in which case the latest release is
+                used, which is downloaded unless it was before.
+            columns: the columns of the database to add. Defaults to `None`,
+                for all of them.
+            prefix: text to put before the names of the added columns.
+                Defaults to "scotusdb_".
+            indicator: the name of a column to make that says whether each
+                case was found, or `None` for none. Defaults to
+                "high_court_reviewed".
+            **kwargs: other parameters of the mergers of `amos`, and those
+                of `match`.
+
+        Returns:
+            The dataset, with the new columns.
+
+        """
+        return super().apply(
+            item, source = source, columns = columns, prefix = prefix,
+            indicator = indicator, **kwargs)
+
+    def match(
+        self,
+        data: pd.DataFrame,
+        other: pd.DataFrame,
+        *,
+        citations: str = 'high_court_citations',
+        supreme_court_cases: Any = None,
+        dockets: str | None = None,
+        court: str = 'court_num',
+        other_on: str = 'caseId',
+        **kwargs: Any) -> Any:
+        """Returns the row of the database for the decision of each case.
+
+        Args:
+            data: the parsed cases of the lower courts.
+            other: the database's table of cases.
+            citations: the column of `data` with the Supreme Court's
+                citations of each case. Defaults to "high_court_citations".
+            supreme_court_cases: cases of the Supreme Court, with "scdb_id",
+                "lower_court_num", and "originating_docket": a table, the
+                path of a CSV file, or a folder of CourtListener cases.
+                Defaults to `None`, which matches by citations alone.
+            dockets: the column of `data` with each case's docket numbers.
+                Defaults to `None`, for "docket_numbers" or else
+                "docket_number".
+            court: the column of `data` with courtpy's number for each
+                case's court. Defaults to "court_num".
+            other_on: the column of `other` with its id of each case.
+                Defaults to "caseId".
+            **kwargs: not used.
+
+        Raises:
+            KeyError: if `data` has neither `citations` nor (with
+                `supreme_court_cases`) its docket numbers and court, or
+                `other` lacks `other_on`.
+
+        Returns:
+            The position of the matching row of `other` for each row of
+                `data`, or -1 if there is none.
+
+        """
+        if dockets is None:
+            dockets = next(
+                (c for c in ('docket_numbers', 'docket_number')
+                 if c in data.columns), 'docket_numbers')
+        by_docket = supreme_court_cases is not None and (
+            dockets in data.columns and court in data.columns)
+        if citations not in data.columns and not by_docket:
+            message = (
+                f'{self.name!r} needs the column {citations!r} (the Supreme '
+                f"Court's citations in each case's subsequent history) or, "
+                f'with "supreme_court_cases", {dockets!r} and {court!r}')
+            raise KeyError(message)
+        positions = np.full(len(data), -1, dtype = 'int64')
+        if citations in data.columns:
+            positions = super().match(
+                data, other, on = '__no_such_column__', other_on = other_on,
+                citations = citations)
+        if by_docket and (positions < 0).any():
+            reviews = _reviews(self._supreme_court_cases(supreme_court_cases))
+            ids = other[other_on].astype(str).str.strip()
+            first = pd.Series(np.arange(len(other)), index = ids)
+            first = first[~first.index.duplicated()]
+            numbers = pd.to_numeric(data[court], errors = 'coerce').tolist()
+            listed = data[dockets].tolist()
+            for place in np.flatnonzero(positions < 0):
+                cell = listed[place]
+                if isinstance(cell, str):
+                    cell = _SEPARATORS.split(cell)
+                elif not isinstance(cell, list | tuple):
+                    continue
+                number = numbers[place]
+                if pd.isna(number):
+                    continue
+                found = {
+                    reviews[(int(number), docket)]
+                    for docket in map(_docket, cell)
+                    if (int(number), docket) in reviews}
+                if len(found) == 1:
+                    row = first.get(found.pop())
+                    if row is not None:
+                        positions[place] = int(row)
+        return positions
+
+    """ Private Methods """
+
+    def _supreme_court_cases(self, cases_of_court: Any) -> pd.DataFrame:
+        """Returns the table of the Supreme Court's cases that is named.
+
+        Args:
+            cases_of_court: a table, a dataset, the path of a CSV file, or a
+                folder of cases downloaded from CourtListener.
+
+        Returns:
+            The table, with "scdb_id", "lower_court_num", and
+                "originating_docket" where the cases have them.
+
+        """
+        if isinstance(cases_of_court, amos.Dataset):
+            return cases_of_court.data
+        if isinstance(cases_of_court, pd.DataFrame):
+            return cases_of_court
+        path = utilities.locate(cases_of_court, self.clerk)
+        if pathlib.Path(path).is_dir():
+            from ..sources import courtlistener  # noqa: PLC0415
+            return pd.DataFrame([
+                courtlistener.read_case(found).metadata
+                for found in sorted(pathlib.Path(path).rglob('*.json'))])
+        return utilities.read_csv(path)
+
+
+@dataclasses.dataclass
+class LoadScotusdb(loaders.ReferenceLoader):
     """Loads the Supreme Court Database's table of cases or of votes.
 
     The table starts a study of the database itself, such as of how the
@@ -241,7 +450,7 @@ class LoadScdb(loaders.ReferenceLoader):
     of the database's files. Without one, the latest release that was
     downloaded is used, which is downloaded first if there is none (see
     `download`). To add the database's columns to parsed cases, use
-    `add_scdb` instead.
+    `add_scotusdb` or `add_high_court_review` instead.
 
     """
 
@@ -271,12 +480,12 @@ class LoadScdb(loaders.ReferenceLoader):
 
 
 @dataclasses.dataclass
-class DownloadScdb(loaders.ReferenceLoader):
+class DownloadScotusdb(loaders.ReferenceLoader):
     """Downloads the Supreme Court Database and loads its cases or votes.
 
     The file is downloaded (see `download`) unless the folder has one
     already, or "refresh" is true, which looks for a newer release. Its
-    "source" is the folder to keep the files in, which is "scdb" in
+    "source" is the folder to keep the files in, which is "scotusdb" in
     `courtpy.utilities.data_folder()` unless another is set.
 
     """
@@ -294,8 +503,8 @@ class DownloadScdb(loaders.ReferenceLoader):
         """Downloads the database's file of a kind and returns its table.
 
         Args:
-            source: the folder to keep the files in, or "current" for "scdb"
-                in `utilities.data_folder()`.
+            source: the folder to keep the files in, or "current" for
+                "scotusdb" in `utilities.data_folder()`.
             kind: "cases" (a row for each case) or "votes" (a row for each
                 justice in each case). Defaults to "cases".
             refresh: whether to look for the latest release even if the
@@ -364,7 +573,7 @@ def download(
 
     Args:
         folder: the folder to save them in. Defaults to `None`, in which case
-            "scdb" in `utilities.data_folder()` is used.
+            "scotusdb" in `utilities.data_folder()` is used.
         kinds: the files to download: "cases", "votes", or both. Defaults to
             `None`, for both.
         overwrite: whether to look for the latest release even if the folder
@@ -514,14 +723,32 @@ def _kind(kind: Any) -> str:
     return text
 
 
+def _docket(number: Any) -> str:
+    """Returns a docket number the way that docket numbers are compared.
+
+    Args:
+        number: a docket number, such as "No. 19-1234" or "D.C. No.
+            2:15-cv-01234".
+
+    Returns:
+        The number in capital letters, without its label, spaces, or
+            punctuation other than hyphens (such as "19-1234"), or an empty
+            `str` if `number` is not text.
+
+    """
+    if not isinstance(number, str):
+        return ''
+    return _DOCKET_SYMBOLS.sub('', _DOCKET_LABEL.sub('', number).upper())
+
+
 def _folder() -> pathlib.Path:
     """Returns the folder where the database is kept.
 
     Returns:
-        "scdb" in `utilities.data_folder()`. It is not created.
+        "scotusdb" in `utilities.data_folder()`. It is not created.
 
     """
-    return utilities.data_folder() / 'scdb'
+    return utilities.data_folder() / 'scotusdb'
 
 
 def _read(
@@ -544,6 +771,39 @@ def _read(
     if source is None:
         source = download(kinds = kind)[kind]
     return utilities.read_csv(source, low_memory = False)
+
+
+def _reviews(table: pd.DataFrame) -> dict[tuple[int, str], str]:
+    """Returns the Supreme Court's case of each docket of a court below.
+
+    Args:
+        table: cases of the Supreme Court, with "scdb_id",
+            "lower_court_num", and "originating_docket".
+
+    Returns:
+        The database's id of the Supreme Court's case, by the number of the
+            court below and the docket number there (as `_docket` writes
+            it). A docket of more than one of the Court's cases is left out,
+            since it does not say which case reviewed it.
+
+    """
+    needed = ['scdb_id', 'lower_court_num', 'originating_docket']
+    if any(column not in table.columns for column in needed):
+        return {}
+    found: dict[tuple[int, str], str] = {}
+    shared: set[tuple[int, str]] = set()
+    for case_id, number, docket in zip(
+            table['scdb_id'].tolist(), table['lower_court_num'].tolist(),
+            table['originating_docket'].tolist(), strict = True):
+        if pd.isna(case_id) or pd.isna(number):
+            continue
+        key = (int(number), _docket(docket))
+        if not key[1]:
+            continue
+        if key in found and found[key] != str(case_id).strip():
+            shared.add(key)
+        found[key] = str(case_id).strip()
+    return {key: value for key, value in found.items() if key not in shared}
 
 
 def _release(session: Any) -> tuple[str, list[str]]:

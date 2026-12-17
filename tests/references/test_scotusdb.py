@@ -1,4 +1,4 @@
-"""Tests the scdb module."""
+"""Tests the scotusdb module."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import pytest
 from conftest import Site, make_cluster, make_opinion, write_case
 
 import courtpy
-from courtpy import scdb
+from courtpy import scotusdb
 
 PAGE = 'https://scdb.la.psu.edu/data/'
 RELEASE = 'https://scdb.la.psu.edu/data/2026-release-01/'
@@ -79,11 +79,11 @@ def site() -> Site:
 
 
 def test_technique_is_in_the_library() -> None:
-    assert amos.library.classify('add_scdb') == 'merger'
+    assert amos.library.classify('add_scotusdb') == 'merger'
 
 
 def test_download(site: Site, tmp_path: pathlib.Path) -> None:
-    paths = scdb.download(tmp_path / 'files', session = site)
+    paths = scotusdb.download(tmp_path / 'files', session = site)
     assert list(paths) == ['cases', 'votes']
     # A file is named for its release.
     assert [p.name for p in paths.values()] == [
@@ -92,122 +92,122 @@ def test_download(site: Site, tmp_path: pathlib.Path) -> None:
     # The latest release is found once, and each file by its link.
     assert site.urls == [PAGE, RELEASE, CASES, VOTES]
     # Files that are there are not looked for again unless asked.
-    assert scdb.download(tmp_path / 'files', session = site) == paths
+    assert scotusdb.download(tmp_path / 'files', session = site) == paths
     assert len(site.urls) == 4
-    scdb.download(tmp_path / 'files', kinds = 'votes', overwrite = True, session = site)
+    scotusdb.download(tmp_path / 'files', kinds = 'votes', overwrite = True, session = site)
     assert site.urls[4:] == [PAGE, RELEASE, VOTES]
-    assert list(scdb.download(tmp_path / 'one', kinds = ['cases'], session = site)) == ['cases']
+    assert list(scotusdb.download(tmp_path / 'one', kinds = ['cases'], session = site)) == ['cases']
     # The default folder is outside of any project.
-    assert scdb.download(session = site)['cases'].parent == courtpy.utilities.data_folder() / 'scdb'
+    assert scotusdb.download(session = site)['cases'].parent == courtpy.utilities.data_folder() / 'scotusdb'
 
 
 def test_download_uses_the_latest_release(site: Site, tmp_path: pathlib.Path) -> None:
     earlier = tmp_path / 'SCDB_2025_01_caseCentered_Citation.csv.zip'
     earlier.write_bytes(archive(table().iloc[:1], 'SCDB_2025_01_caseCentered_Citation.csv'))
-    assert scdb.download(tmp_path, kinds = 'cases', session = site)['cases'] == earlier
+    assert scotusdb.download(tmp_path, kinds = 'cases', session = site)['cases'] == earlier
     assert site.urls == []
-    latest = scdb.download(tmp_path, kinds = 'cases', overwrite = True, session = site)['cases']
+    latest = scotusdb.download(tmp_path, kinds = 'cases', overwrite = True, session = site)['cases']
     assert latest.name == 'SCDB_2026_01_caseCentered_Citation.csv.zip'
     assert earlier.is_file()
-    assert scdb.download(tmp_path, kinds = 'cases', session = site)['cases'] == latest
+    assert scotusdb.download(tmp_path, kinds = 'cases', session = site)['cases'] == latest
 
 
 def test_download_fails_clearly(site: Site, tmp_path: pathlib.Path) -> None:
     with pytest.raises(ValueError, match = 'kinds'):
-        scdb.download(tmp_path, kinds = 'dockets', session = site)
+        scotusdb.download(tmp_path, kinds = 'dockets', session = site)
     # A page whose first link is not to the case centered data.
     site.pages[CASES] = site.pages[VOTES]
     with pytest.raises(ValueError, match = 'caseCentered_Citation'):
-        scdb.download(tmp_path, kinds = 'cases', session = site)
+        scotusdb.download(tmp_path, kinds = 'cases', session = site)
     site.pages[CASES] = b'not a zip archive'
     with pytest.raises(ValueError, match = 'caseCentered_Citation'):
-        scdb.download(tmp_path, kinds = 'cases', session = site)
+        scotusdb.download(tmp_path, kinds = 'cases', session = site)
     assert list(tmp_path.iterdir()) == []
     site.pages[RELEASE] = '<a href="x">Download CSV Organized by Docket</a>'
     with pytest.raises(ValueError, match = 'does not link'):
-        scdb.download(tmp_path, session = site)
+        scotusdb.download(tmp_path, session = site)
     site.pages[PAGE] = '<a href="https://scdb.la.psu.edu/data/scdb-legacy-07/">SCDB Legacy 07</a>'
     with pytest.raises(ValueError, match = 'no release'):
-        scdb.download(tmp_path, session = site)
+        scotusdb.download(tmp_path, session = site)
     with pytest.raises(RuntimeError, match = '503'):
-        scdb.download(tmp_path, session = Site(site.pages, status = 503))
+        scotusdb.download(tmp_path, session = Site(site.pages, status = 503))
 
 
 def test_cases_and_votes(site: Site, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    paths = scdb.download(tmp_path, session = site)
-    cases = scdb.cases(paths['cases'])
+    paths = scotusdb.download(tmp_path, session = site)
+    cases = scotusdb.cases(paths['cases'])
     assert list(cases.columns) == COLUMNS
     assert list(cases['caseId']) == [row[0] for row in ROWS]
     assert cases.loc[1, 'decisionDirection'] == 1
-    votes = scdb.votes(paths['votes'])
+    votes = scotusdb.votes(paths['votes'])
     assert len(votes) == 2 * len(ROWS)
     assert {'justice', 'justiceName', 'vote'} <= set(votes.columns)
-    assert scdb.cases(cases) is not cases and scdb.cases(cases).equals(cases)
+    assert scotusdb.cases(cases) is not cases and scotusdb.cases(cases).equals(cases)
     # Earlier releases were not in UTF-8.
     named = table().assign(caseName = 'PEÑA v. BOARD')
     old = tmp_path / 'old.zip'
     old.write_bytes(archive(named, 'old.csv', encoding = 'cp1252'))
-    assert scdb.cases(old)['caseName'].iloc[0] == 'PEÑA v. BOARD'
+    assert scotusdb.cases(old)['caseName'].iloc[0] == 'PEÑA v. BOARD'
     # With no file, the latest release is used, and downloaded once.
     monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
     asked = len(site.urls)
-    assert scdb.cases().equals(cases)
+    assert scotusdb.cases().equals(cases)
     assert site.urls[asked:] == [PAGE, RELEASE, CASES]
-    assert scdb.cases().equals(cases)
+    assert scotusdb.cases().equals(cases)
     assert len(site.urls) == asked + 3
 
 
-def test_add_scdb() -> None:
+def test_add_scotusdb() -> None:
     data = pd.DataFrame({
         'scdb_id': ['2007-059', None, None, '1953-069', '9999-001', None],
         'citation': [
             'ignored', '74 S.Ct. 686; 98 L.Ed. 873', ['146 S. Ct. 1873'], None,
             '554 U.S. 570', '365 U.S. 1'],
         'year': [2008, 1954, 2026, 1954, 2008, 1961]}, index = list('abcdef'))
-    dataset = scdb.AddScdb().apply(
+    dataset = scotusdb.AddScotusdb().apply(
         amos.Dataset(data.copy()), source = table(), indicator = 'in_scdb',
         columns = 'caseId, issueArea, decisionDirection')
     result = dataset.data
     assert list(result.index) == list(data.index)
     assert list(result.columns) == [
-        'scdb_id', 'citation', 'year', 'scdb_caseId', 'scdb_issueArea',
-        'scdb_decisionDirection', 'in_scdb']
+        'scdb_id', 'citation', 'year', 'scotusdb_caseId', 'scotusdb_issueArea',
+        'scotusdb_decisionDirection', 'in_scdb']
     # A case is matched by its id, or else by a citation. An id that is not
     # in the database leaves the citation to match by, and a citation that
     # two cases share matches neither.
-    assert list(result['scdb_caseId'].iloc[:5]) == [
+    assert list(result['scotusdb_caseId'].iloc[:5]) == [
         '2007-059', '1953-069', '2025-068', '1953-069', '2007-059']
     assert list(result['in_scdb']) == [True, True, True, True, True, False]
-    assert pd.isna(result.loc['f', 'scdb_issueArea'])
-    assert result.loc['a', 'scdb_decisionDirection'] == 1
+    assert pd.isna(result.loc['f', 'scotusdb_issueArea'])
+    assert result.loc['a', 'scotusdb_decisionDirection'] == 1
     record = dataset.history[0]
-    assert (record['technique'], record['rows'], record['matched']) == ('add_scdb', 6, 5)
+    assert (record['technique'], record['rows'], record['matched']) == ('add_scotusdb', 6, 5)
     # By default, every column of the database is added.
-    everything = scdb.AddScdb().apply(amos.Dataset(data.copy()), source = table()).data
-    assert [c for c in everything.columns if c.startswith('scdb_') and c != 'scdb_id'] == [
-        f'scdb_{c}' for c in COLUMNS]
+    everything = scotusdb.AddScotusdb().apply(amos.Dataset(data.copy()), source = table()).data
+    assert [c for c in everything.columns if c.startswith('scotusdb_')] == [
+        f'scotusdb_{c}' for c in COLUMNS]
 
 
-def test_add_scdb_keys() -> None:
+def test_add_scotusdb_keys() -> None:
     # Either the ids or the citations are enough, under any names.
     ids = pd.DataFrame({'spaeth': ['1953-069', None]})
-    result = scdb.AddScdb().apply(
+    result = scotusdb.AddScotusdb().apply(
         amos.Dataset(ids), source = table(), on = 'spaeth', columns = 'term').data
-    assert result['scdb_term'].tolist()[0] == 1953 and pd.isna(result['scdb_term'].iloc[1])
+    assert result['scotusdb_term'].tolist()[0] == 1953 and pd.isna(result['scotusdb_term'].iloc[1])
     cites = pd.DataFrame({'cites': [['1 F.2d 3', '347 U. S. 483'], [], None]})
-    result = scdb.AddScdb().apply(
+    result = scotusdb.AddScotusdb().apply(
         amos.Dataset(cites), source = table(), citations = 'cites', columns = 'term',
         prefix = None).data
     assert result['term'].tolist()[0] == 1953 and result['term'].iloc[1:].isna().all()
     with pytest.raises(KeyError, match = 'scdb_id'):
-        scdb.AddScdb().apply(amos.Dataset(pd.DataFrame({'year': [2000]})), source = table())
+        scotusdb.AddScotusdb().apply(amos.Dataset(pd.DataFrame({'year': [2000]})), source = table())
     with pytest.raises(KeyError, match = 'caseId'):
-        scdb.AddScdb().apply(amos.Dataset(ids.rename(columns = {'spaeth': 'scdb_id'})), source = table()[['term']])
+        scotusdb.AddScotusdb().apply(amos.Dataset(ids.rename(columns = {'spaeth': 'scdb_id'})), source = table()[['term']])
     with pytest.raises(KeyError, match = 'no_such'):
-        scdb.AddScdb().apply(amos.Dataset(ids), source = table(), on = 'spaeth', columns = 'no_such')
+        scotusdb.AddScotusdb().apply(amos.Dataset(ids), source = table(), on = 'spaeth', columns = 'no_such')
 
 
-def test_add_scdb_with_court_listener(
+def test_add_scotusdb_with_court_listener(
     site: Site,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch) -> None:
@@ -232,9 +232,9 @@ def test_add_scdb_with_court_listener(
     # downloads, and the history records the release.
     monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
     dataset = courtpy.loaders.LoadCourtlistener().apply(
-        None, source = folder, coders = 'code_outcome, add_scdb', label = 'outcome_reversal')
-    assert list(dataset.data['scdb_caseName']) == ['D.C. v. HELLER', 'MCCARTHY v. HERNANDEZ']
-    assert list(dataset.data['scdb_majVotes']) == [5, 6]
+        None, source = folder, coders = 'code_outcome, add_scotusdb', label = 'outcome_reversal')
+    assert list(dataset.data['scotusdb_caseName']) == ['D.C. v. HELLER', 'MCCARTHY v. HERNANDEZ']
+    assert list(dataset.data['scotusdb_majVotes']) == [5, 6]
     record = dataset.history[-1]
     assert record['source'].endswith('SCDB_2026_01_caseCentered_Citation.csv.zip')
     assert (record['rows'], record['matched']) == (2, 2)
@@ -244,7 +244,7 @@ def test_other_cases_have_no_id(court_listener_folder: pathlib.Path) -> None:
     assert 'scdb_id' not in courtpy.parse(court_listener_folder).columns
 
 
-def test_add_scdb_in_a_wrangler(
+def test_add_scotusdb_in_a_wrangler(
     court_listener_folder: pathlib.Path,
     tmp_path: pathlib.Path) -> None:
     # A file of the database that the settings name is found as the clerk
@@ -263,8 +263,8 @@ def test_add_scdb_in_a_wrangler(
         '[court_project]\n'
         'court_workers = wrangler\n'
         '[wrangler]\n'
-        'techniques = load_courtlistener, add_scdb\n'
-        '[add_scdb_parameters]\n'
+        'techniques = load_courtlistener, add_scotusdb\n'
+        '[add_scotusdb_parameters]\n'
         'source = mine.zip\n'
         'columns = issueArea, majVotes\n'
         'indicator = found\n', encoding = 'utf-8')
@@ -272,32 +272,73 @@ def test_add_scdb_in_a_wrangler(
     # All three cases have the citation that was given to the table's first
     # row.
     assert list(result.data['found']) == [True, True, True]
-    assert list(result.data['scdb_issueArea']) == [2, 2, 2]
+    assert list(result.data['scotusdb_issueArea']) == [2, 2, 2]
     assert result.history[-1]['source'] == 'mine.zip'
 
 
-def test_load_and_download_scdb(site: Site, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert amos.library.classify('load_scdb') == 'reference_loader'
-    assert amos.library.classify('download_scdb') == 'reference_loader'
+def test_load_and_download_scotusdb(site: Site, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert amos.library.classify('load_scotusdb') == 'reference_loader'
+    assert amos.library.classify('download_scotusdb') == 'reference_loader'
     monkeypatch.setattr(courtpy.utilities.requests, 'Session', lambda: site)
     folder = str(tmp_path / 'files')
-    dataset = scdb.DownloadScdb().apply(None, source = folder, kind = 'votes')
+    dataset = scotusdb.DownloadScotusdb().apply(None, source = folder, kind = 'votes')
     assert len(dataset.data) == 2 * len(ROWS)
     assert site.urls == [PAGE, RELEASE, VOTES]
     # A file that is there is not looked for again unless asked.
-    scdb.DownloadScdb().apply(None, source = folder, kind = 'votes')
+    scotusdb.DownloadScotusdb().apply(None, source = folder, kind = 'votes')
     assert len(site.urls) == 3
-    scdb.DownloadScdb().apply(None, source = folder, kind = 'votes', refresh = 'true')
+    scotusdb.DownloadScotusdb().apply(None, source = folder, kind = 'votes', refresh = 'true')
     assert site.urls[3:] == [PAGE, RELEASE, VOTES]
     # A file of the database, or the latest release that was downloaded.
-    path = scdb.download(folder, kinds = 'cases', session = site)['cases']
-    loaded = scdb.LoadScdb().apply(None, source = str(path))
+    path = scotusdb.download(folder, kinds = 'cases', session = site)['cases']
+    loaded = scotusdb.LoadScotusdb().apply(None, source = str(path))
     assert list(loaded.data['caseId']) == [row[0] for row in ROWS]
     assert loaded.history[-1]['source'] == str(path)
-    current = scdb.LoadScdb().apply(None)
+    current = scotusdb.LoadScotusdb().apply(None)
     assert current.data.equals(loaded.data)
     assert current.history[-1]['source'] == 'current'
     with pytest.raises(ValueError, match = 'kind'):
-        scdb.LoadScdb().apply(None, kind = 'dockets')
+        scotusdb.LoadScotusdb().apply(None, kind = 'dockets')
     with pytest.raises(ValueError, match = 'kind'):
-        scdb.DownloadScdb().apply(None, kind = 'dockets')
+        scotusdb.DownloadScotusdb().apply(None, kind = 'dockets')
+
+
+def test_add_high_court_review(tmp_path: pathlib.Path) -> None:
+    assert amos.library.classify('add_high_court_review') == 'merger'
+    # Cases of courts of appeals, one reviewed by a citation in its
+    # subsequent history and one found by its docket number in the Supreme
+    # Court's records of the courts below.
+    data = pd.DataFrame({
+        'court_num': [1, 9, 9, 2],
+        'docket_numbers': ['No. 06-1234', '23-5555', 'No. 99-1', '07-4321'],
+        'high_court_citations': ['554 U.S. 570', None, None, '365 U.S. 1']}, index = list('abcd'))
+    supreme_court = pd.DataFrame({
+        'scdb_id': ['2025-068', '1953-069'], 'lower_court_num': [9, 4],
+        'originating_docket': ['No. 23-5555', '99-1']})
+    dataset = scotusdb.AddHighCourtReview().apply(
+        amos.Dataset(data.copy()), source = table(), columns = 'caseId, caseName',
+        supreme_court_cases = supreme_court)
+    result = dataset.data
+    assert list(result['scotusdb_caseId'].fillna('')) == ['2007-059', '2025-068', '', '']
+    # A docket of another court, and a citation that two cases share, are not
+    # matched.
+    assert list(result['high_court_reviewed']) == [True, True, False, False]
+    assert dataset.history[-1]['technique'] == 'add_high_court_review'
+    # Without the Supreme Court's cases, only citations are matched.
+    alone = scotusdb.AddHighCourtReview().apply(
+        amos.Dataset(data.copy()), source = table(), columns = 'caseId').data
+    assert list(alone['high_court_reviewed']) == [True, False, False, False]
+    # The Supreme Court's cases can be a folder of CourtListener cases.
+    path = tmp_path / 'scotus' / '9.json'
+    courtpy.courtlistener.save_case(path, {
+        'source': 'courtlistener', 'court': {'id': 'scotus'},
+        'cluster': make_cluster(9, scdb_id = '2025-068'),
+        'docket': {'appeal_from_id': 'ca9'},
+        'originating_court': {'docket_number': '23-5555'},
+        'citations': [], 'opinions': [make_opinion(90, 9)]})
+    folder = scotusdb.AddHighCourtReview().apply(
+        amos.Dataset(data.drop(columns = 'high_court_citations')), source = table(),
+        columns = 'caseId', supreme_court_cases = str(tmp_path / 'scotus')).data
+    assert list(folder['high_court_reviewed']) == [False, True, False, False]
+    with pytest.raises(KeyError, match = 'high_court_citations'):
+        scotusdb.AddHighCourtReview().apply(amos.Dataset(data[['court_num']]), source = table())

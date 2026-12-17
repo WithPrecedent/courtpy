@@ -32,7 +32,7 @@ def _add_commands(commands: Any) -> None:
     scores.add_argument('votes')
     scores.set_defaults(command = _scores)
     # The study's own rules for the judges' careers.
-    commands.choices['judges'].set_defaults(rulebook = CAREERS)
+    commands.choices['judges'].set_defaults(rules = CAREERS)
 ```
 
 Contents:
@@ -158,8 +158,9 @@ def _judges(arguments: argparse.Namespace) -> int:
 
     Args:
         arguments: the parsed arguments: "update" (whether to download the
-            files again), "no_jcs", "martin_quinn", "rulebook" (the rules of
-            the judges' careers), and "output".
+            files again), "no_jcs", "martin_quinn", "rules" (the rules of
+            the judges' careers, or `None` for those of fjc-biographies), and
+            "output".
 
     Returns:
         0.
@@ -169,7 +170,7 @@ def _judges(arguments: argparse.Namespace) -> int:
         update = arguments.update,
         jcs = not arguments.no_jcs,
         martin_quinn = arguments.martin_quinn,
-        rulebook = arguments.rulebook)
+        rules = arguments.rules)
     path = roster.save(arguments.output)
     people = roster.data['nid'].nunique()
     print(f'A roster of {people} judges was saved to {path}')
@@ -498,9 +499,9 @@ def _parser(
         '--martin-quinn', action = 'store_true',
         help = "add the justices' Martin-Quinn scores")
     roster.add_argument(
-        '--rulebook', default = 'judges',
-        help = "rules that code the judges' careers: a CSV file or a "
-               'rulebook of fjc-biographies (default: judges)')
+        '--rules', default = None,
+        help = "rules that code the judges' careers: a CSV file or folder "
+               "of rules (default: fjc-biographies' own)")
     roster.add_argument(
         '--output',
         help = 'file to save the roster to (default: where the techniques '

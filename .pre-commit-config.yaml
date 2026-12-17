@@ -22,7 +22,8 @@ repos:
   rev: v0.16.9
   hooks:
     # Run the linter. The formatter is not used because it removes the spaces
-    # around "=" in keyword arguments (see CONTRIBUTING.md).
+    # around "=" in keyword arguments and moves closing brackets onto their own
+    # lines (see CONTRIBUTING.md).
     - id: ruff
       args: [ --fix ]
 

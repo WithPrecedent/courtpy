@@ -1,15 +1,32 @@
 """Adds behavioral scores of judges and courts, computed from training data.
 
-A study can score each judge or court from the cases of a training set (such
-as the share of a judge's votes to reverse, or how often a court sides with
-the government) and add the scores to the cases of a test set. These
-mergers add such scores from a table that has them, as the `merge_keys`
-technique of `amos` adds the columns of another table's row with the same
-keys:
+A behavioral score measures how a judge or court has decided other cases,
+such as the share of a judge's votes to reverse, or how often a court sides
+with the government. It can predict how the same judge or court decides a
+new case, but only if it is measured from cases other than the ones it
+predicts: a score measured from a case "knows" that case's outcome. So a
+study splits its cases into a training set and a test set, measures the
+scores from the training set, and adds them to the test set:
+
+1. Make a table of the training cases with a row for each judge or court,
+   whose columns are the scores: `cases_to_judges` makes one from votes
+   (so "vote_reversal" is each judge's share of votes to reverse), and
+   `cases_to_courts` from cases (so "outcome_reversal" is each court's
+   share of reversals).
+2. Add that table to the test cases with `add_judge_scores` (matched by
+   each judge's "judge_nid") or `add_court_scores` (matched by each case's
+   "court_num"). Each score's column is named for the training table's
+   column, after "judge_score_" or "court_score_", such as
+   "court_score_outcome_reversal".
+
+These mergers add such scores from a table that has them, as the
+`merge_keys` technique of `amos` adds the columns of another table's row
+with the same keys, and `outcome_by_behavioral_score` draws an outcome by
+one of them:
 
 | Technique | Adds | Matched by |
 | --- | --- | --- |
-| `add_judge_scores` | Each column of the table of scores, for each judge: "judge_score_{column}" in `Votes`, and "judge_score_{column}1", "judge_score_{column}2", and so on (by each judge's seat) in `Cases`. | The judge's number ("judge_nid", which `code_panels`, `add_biography`, and `cases_to_votes` add) unless "on" names another column, such as the judge's name. |
+| `add_judge_scores` | Each column of the table of scores, for each judge: "judge_score_{column}" in `Votes`, and "judge_score_{column}1", "judge_score_{column}2", and so on (by each judge's seat) in `Cases`. | The judge's number ("judge_nid", which `code_panels`, `add_biographies`, and `cases_to_votes` add) unless "on" names another column, such as the judge's name. |
 | `add_court_scores` | Each column of the table of scores: "court_score_{column}". | The court's number ("court_num") unless "on" names another column. |
 
 The table is a data file (looked for in the current folder and then in the
@@ -47,7 +64,7 @@ class AddJudgeScores(amos.mergers.MergeKeys):
     each row gets the scores of its judge, as "judge_score_{column}". In
     `Cases`, each case gets the scores of each judge on its panel, numbered
     by the judge's seat: "judge_score_{column}1" for the judge in
-    "judge_nid1", and so on (so `code_panels` or `add_biography` must come
+    "judge_nid1", and so on (so `code_panels` or `add_biographies` must come
     first). A judge who is not in the table gets missing values.
 
     It takes the parameters of the `merge_keys` technique of `amos`:
@@ -142,7 +159,7 @@ class AddJudgeScores(amos.mergers.MergeKeys):
             message = (
                 f'{self.name!r} needs the columns "{on}1", "{on}2", and so on, '
                 f'with the key of the judge in each seat: apply "code_panels" '
-                f'or "add_biography" first')
+                f'or "add_biographies" first')
             raise KeyError(message)
         chosen = (
             [c for c in other.columns if c != key] if columns is None

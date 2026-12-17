@@ -293,3 +293,33 @@ def test_add_opinions_replaces_by_id(tmp_path: pathlib.Path) -> None:
     assert record['opinions'] == [{'id': 1, 'text': 'new'}, {'id': 2}]
     assert courtlistener.is_complete(path)
     assert not courtlistener.is_complete(tmp_path / 'nothing.json')
+
+
+class FakeAppealAPI(FakeAPI):
+    """Answers like `FakeAPI`, with a record of the court below the docket's."""
+
+    def __call__(self, url: str, params: dict[str, Any] | None) -> FakeResponse:
+        path = urllib.parse.urlparse(url).path.split('/rest/v4/')[-1]
+        if path.startswith('dockets/'):
+            return FakeResponse({
+                'id': 10, 'court_id': 'ca1', 'docket_number': '19-1234',
+                'originating_court_information': f'{API}originating-court-information/5/'})
+        if path == 'originating-court-information/5/':
+            return FakeResponse({
+                'id': 5, 'docket_number': '1:15-cv-01234', 'assigned_to_str': 'Dana P. Woods'})
+        return super().__call__(url, params)
+
+
+def test_originating_court(tmp_path: pathlib.Path) -> None:
+    # The docket's record of the court below is downloaded with it, and gives
+    # the docket number and judge there.
+    api = client(FakeAppealAPI([make_cluster(7)], [make_opinion(70, 7)]))
+    path = api.download_case(7, tmp_path)
+    saved = json.loads(path.read_text(encoding = 'utf-8'))
+    assert saved['originating_court']['docket_number'] == '1:15-cv-01234'
+    metadata = courtlistener.read_case(path).metadata
+    assert metadata['originating_docket'] == '1:15-cv-01234'
+    assert metadata['originating_judge'] == 'Dana P. Woods'
+    # A case without one has neither.
+    plain = client(FakeAPI([make_cluster(8)], [make_opinion(80, 8)])).download_case(8, tmp_path)
+    assert 'originating_docket' not in courtlistener.read_case(plain).metadata

@@ -6,16 +6,20 @@ the name of its judge, which the federal rules find as "lower_docket" (see
 the "review" rules). CourtListener's bulk file of dockets has the district
 courts' dockets too, many with their judge ("assigned_to_str") or the
 initials that the court gives its judges in docket numbers
-("federal_dn_judge_initials_assigned"). `add_district_docket` finds each
+("federal_dn_judge_initials_assigned"). `district_dockets` finds each
 case's district docket there, and the judge whose initials end the docket
 number, from the dockets that give both a judge's name and initials.
+`add_trial_court` (see `courtpy.judges`) uses it as one of the places it
+looks for the district judge whose decision each appeal reviews.
 
 Contents:
-    AddDistrictDocket: adds the judge of each case's district docket.
+    district_dockets: returns each case's district docket and its judges.
     docket_parts: returns the year, type, number, and initials of a district
         court's docket number.
     judge_initials: returns the judge that each set of initials names in
         each district court.
+    read_dockets: yields the dockets of some courts from CourtListener's
+        bulk file of dockets.
     _COLUMNS: the columns of the bulk file of dockets that are read.
     _CORE_DIGITS: the digits of the number in CourtListener's core of a
         district docket number.
@@ -31,16 +35,14 @@ Contents:
 from __future__ import annotations
 
 import collections
-import dataclasses
 import re
 from collections.abc import Iterable, Iterator
 from typing import Any
 
 import amos
-import numpy as np
 import pandas as pd
 
-from ..core import cases, utilities
+from ..core import utilities
 from . import courts
 
 _COLUMNS: tuple[str, ...] = (
@@ -64,197 +66,82 @@ _LEAST_SHARE: float = 0.8
 _TYPES: dict[str, str] = {'CRIM': 'CR', 'CIV': 'CV'}
 
 
-@dataclasses.dataclass
-class AddDistrictDocket(amos.Merger):
-    """Adds the judge of each case's district docket from CourtListener.
+""" Public Functions """
+
+
+def district_dockets(
+    numbers: Iterable[Any],
+    courts_below: Iterable[Any],
+    *,
+    source: Any = None,
+    bulk_folder: Any = None,
+    bulk_date: Any = None,
+    stream: Any = False,
+    clerk: Any = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Returns each case's district docket and the judges it gives.
 
     Each case's district docket is found in CourtListener's bulk file of
-    dockets by its court below ("lower_court_name", as the header rules
-    find it) and its docket number there ("lower_docket", as the "review"
-    rules find it): CourtListener's core of the number (the year and the
-    number) and the type of case ("cr" or "cv"). The judge whose initials
-    end the docket number in the opinion (the first initials, since the
-    second are usually a magistrate judge's), or else in the docket, is
-    found among the dockets of the court that give both a judge's name and
-    initials (see `judge_initials`). It adds:
+    dockets by its court below and its docket number there: CourtListener's
+    core of the number (the year and the number) and the type of case ("cr"
+    or "cv"). The judge whose initials end the docket number of the case
+    (the first initials, since the second are usually a magistrate judge's),
+    or else of the docket, is found among the dockets of the court that give
+    both a judge's name and initials (see `judge_initials`). The file is
+    read only if some case has both a docket number and a court; reading it
+    takes a few minutes, since it has the dockets of every court.
 
-    | Column | Meaning |
-    | --- | --- |
-    | `lower_docket_id` | CourtListener's id of the district docket. |
-    | `lower_docket_judge` | The judge that the district docket names, as CourtListener writes the name. CourtListener names the judge assigned to the case now, who may have taken it over after the decision appealed from. |
-    | `lower_docket_initials` | The initials of the judge at the end of the docket number in the opinion (such as "CEM"), or else in the district docket. |
-    | `lower_docket_initials_judge` | The judge whom those initials name in the court below. |
+    Args:
+        numbers: each case's docket number in the court below, such as
+            "6:20-cr-00025-CEM-DCI-1".
+        courts_below: each case's court below (courtpy's name for it, such
+            as "middle_district_of_florida", or CourtListener's id).
+        source: the path of the bulk file of dockets
+            ("dockets-{date}.csv.bz2"), found as `clerk` finds files.
+            Defaults to `None`, in which case the file of `bulk_date` in
+            `bulk_folder` is used (and downloaded if it is missing).
+        bulk_folder: without a `source`, the folder of the bulk files.
+            Defaults to `None`, for "bulk" in `utilities.data_folder()`.
+        bulk_date: without a `source`, the date of the bulk files. Defaults
+            to `None` (the newest).
+        stream: without a `source`, whether to read the file without saving
+            it. Defaults to `False`.
+        clerk: the file manager that finds `source` and `bulk_folder`.
+            Defaults to `None`.
 
-    The table of initials is added to the dataset's tables as
-    "district_judge_initials". Reading the bulk file of dockets takes a few
-    minutes, since it has the dockets of every court.
-
-    Like every merger of `amos`, it never adds, removes, or reorders rows,
-    and records how many rows it matched in the dataset's history. It takes
-    these parameters:
-
-    | Parameter | Meaning |
-    | --- | --- |
-    | `source` | The bulk file of dockets ("dockets-{date}.csv.bz2"), looked for in the current folder and then in the clerk's input folder. Without it, the file of `bulk_date` in `bulk_folder` is used (and downloaded if it is missing). |
-    | `bulk_folder`, `bulk_date`, `stream` | Without a `source`, where the bulk files are kept, the date of the files to use (the newest by default), and whether to read the file without saving it, as `download_courtlistener` takes them. |
-    | `docket`, `court` | The columns with the docket number in the court below and that court's name (courtpy's, or CourtListener's id). They are "lower_docket" and "lower_court_name" unless others are set. |
-    | `prefix` | Text to put before the names of the added columns. It is "lower_docket_" unless another is set. |
+    Returns:
+        A table with a row for each case, in order: "id" (CourtListener's
+            id of the district docket), "judge" (the judge that the docket
+            names, as CourtListener writes it: the judge assigned to the
+            case now, who may have taken it over after the decision
+            appealed from), "initials" (of the judge at the end of the
+            docket number), and "initials_judge" (the judge those initials
+            name in the court); and the table of initials (see
+            `judge_initials`).
 
     """
-
-    """ Public Methods """
-
-    def apply(
-        self,
-        item: amos.Dataset,
-        *,
-        source: Any = None,
-        bulk_folder: Any = None,
-        bulk_date: Any = None,
-        stream: Any = False,
-        docket: str = 'lower_docket',
-        court: str = 'lower_court_name',
-        prefix: str | None = 'lower_docket_',
-        **kwargs: Any) -> amos.Dataset:
-        """Adds the judge of each case's district docket.
-
-        Args:
-            item: the dataset of parsed cases.
-            source: the path of the bulk file of dockets, found as the clerk
-                finds files. Defaults to `None`, in which case the file of
-                `bulk_date` in `bulk_folder` is used.
-            bulk_folder: without a `source`, the folder of the bulk files,
-                found with the clerk. Defaults to `None`, in which case
-                "bulk" in `utilities.data_folder()` is used.
-            bulk_date: without a `source`, the date of the bulk files.
-                Defaults to `None` (the newest).
-            stream: without a `source`, whether to read the file without
-                saving it. Defaults to `False`.
-            docket: the column of `item` with the docket number in the court
-                below. Defaults to "lower_docket".
-            court: the column of `item` with the court below (courtpy's
-                name for it, or CourtListener's id). Defaults to
-                "lower_court_name".
-            prefix: text to put before the names of the added columns.
-                Defaults to "lower_docket_".
-            **kwargs: not used.
-
-        Raises:
-            KeyError: if `item` lacks `docket` or `court`.
-            ValueError: if an added column would have the name of a column of
-                the data.
-
-        Returns:
-            The dataset with the added columns.
-
-        """
-        prefix = prefix or ''
-        data = item.data
-        cases.require_columns(data, [docket, court], repr(self.name))
-        parts = [docket_parts(value) for value in data[docket]]
-        court_ids = _court_ids(data[court])
-        keys = [
-            (court_id, f'{found[0]}{found[2].zfill(_CORE_DIGITS)}')
-            if found and court_id else None
-            for found, court_id in zip(parts, court_ids, strict = True)]
-        wanted = {key for key in keys if key is not None}
-        chunks = (
-            self._read(
-                source, bulk_folder, bulk_date, stream,
-                sorted({court_id for court_id, _ in wanted}))
-            if wanted else iter(()))
-        matched, initials = _scan(chunks, wanted)
-        table = judge_initials(initials)
-        named = {
-            (str(court_id), str(letters)): str(judge)
-            for court_id, letters, judge in zip(
-                table['court_id'], table['initials'], table['judge'],
-                strict = True)}
-        added = _added(
-            parts, keys, court_ids, matched = matched, named = named,
-            prefix = prefix)
-        added.index = data.index
-        clashes = [c for c in added.columns if c in data.columns]
-        if clashes:
-            message = (
-                f'{self.name!r} would add columns named {clashes}, which the '
-                f'data already has: set "prefix" to tell them apart')
-            raise ValueError(message)
-        item.replace(pd.concat([data, added], axis = 1))
-        item.tables['district_judge_initials'] = table
-        item.record(
-            self.name,
-            rows = len(data),
-            matched = int(added[f'{prefix}id'].notna().sum()),
-            created = list(added.columns))
-        return item
-
-    def match(
-        self,
-        data: pd.DataFrame,
-        other: pd.DataFrame,  # noqa: ARG002
-        **kwargs: Any) -> Any:
-        """Returns no row of the dockets for any case.
-
-        The dockets are read a chunk at a time, which `apply` searches,
-        rather than as one table that each case matches.
-
-        Args:
-            data: the cases.
-            other: a table of dockets.
-            **kwargs: not used.
-
-        Returns:
-            -1 for each case.
-
-        """
-        return np.full(len(data), -1, dtype = 'int64')
-
-    """ Private Methods """
-
-    def _read(
-        self,
-        source: Any,
-        bulk_folder: Any,
-        bulk_date: Any,
-        stream: Any,
-        court_ids: list[str]) -> Iterator[pd.DataFrame]:
-        """Yields the dockets of some courts from the bulk file of dockets.
-
-        Args:
-            source: the path of the bulk file, or `None`.
-            bulk_folder: without a `source`, the folder of the bulk files.
-            bulk_date: without a `source`, the date of the bulk files.
-            stream: without a `source`, whether to read the file without
-                saving it.
-            court_ids: CourtListener's ids of the courts whose dockets are
-                read.
-
-        Yields:
-            pd.DataFrame: the dockets of each chunk, as text.
-
-        """
-        keep = {'court_id': court_ids}
-        if source is not None:
-            yield from amos.loaders.read_chunks(
-                utilities.locate(source, self.clerk),
-                columns = list(_COLUMNS),
-                keep = keep,
-                double_quote = False,
-                escape_char = '\\')
-            return
-        from ..sources import courtlistener  # noqa: PLC0415 (a cycle)
-        client = courtlistener.CourtListener(
-            bulk_folder = (
-                utilities.locate(bulk_folder, self.clerk) if bulk_folder
-                else None),
-            bulk_date = utilities.to_date(bulk_date),
-            stream = utilities.to_bool(stream))
-        yield from client.read_bulk_chunks(
-            'dockets', columns = list(_COLUMNS), keep = keep)
-
-
-""" Public Functions """
+    parts = [docket_parts(value) for value in numbers]
+    court_ids = _court_ids(courts_below)
+    keys = [
+        (court_id, f'{found[0]}{found[2].zfill(_CORE_DIGITS)}')
+        if found and court_id else None
+        for found, court_id in zip(parts, court_ids, strict = True)]
+    wanted = {key for key in keys if key is not None}
+    chunks = (
+        read_dockets(
+            sorted({court_id for court_id, _ in wanted}), source = source,
+            bulk_folder = bulk_folder, bulk_date = bulk_date,
+            stream = stream, clerk = clerk)
+        if wanted else iter(()))
+    matched, initials = _scan(chunks, wanted)
+    table = judge_initials(initials)
+    named = {
+        (str(court_id), str(letters)): str(judge)
+        for court_id, letters, judge in zip(
+            table['court_id'], table['initials'], table['judge'],
+            strict = True)}
+    added = _added(
+        parts, keys, court_ids, matched = matched, named = named, prefix = '')
+    return added, table
 
 
 def docket_parts(value: Any) -> tuple[str, str, str, list[str]] | None:
@@ -321,6 +208,52 @@ def judge_initials(counts: collections.Counter[tuple[str, str, str]]) -> (
         (table['dockets'] >= _FEWEST_DOCKETS)
         & (table['share'] >= _LEAST_SHARE)]
     return kept[columns].reset_index(drop = True)
+
+
+def read_dockets(
+    court_ids: list[str],
+    *,
+    source: Any = None,
+    bulk_folder: Any = None,
+    bulk_date: Any = None,
+    stream: Any = False,
+    clerk: Any = None) -> Iterator[pd.DataFrame]:
+    """Yields the dockets of some courts from the bulk file of dockets.
+
+    Args:
+        court_ids: CourtListener's ids of the courts whose dockets are read.
+        source: the path of the bulk file, found as `clerk` finds files, or
+            `None`. Defaults to `None`.
+        bulk_folder: without a `source`, the folder of the bulk files.
+            Defaults to `None`.
+        bulk_date: without a `source`, the date of the bulk files. Defaults
+            to `None` (the newest).
+        stream: without a `source`, whether to read the file without saving
+            it. Defaults to `False`.
+        clerk: the file manager that finds `source` and `bulk_folder`.
+            Defaults to `None`.
+
+    Yields:
+        pd.DataFrame: the dockets of each chunk, as text.
+
+    """
+    keep = {'court_id': court_ids}
+    if source is not None:
+        yield from amos.loaders.read_chunks(
+            utilities.locate(source, clerk),
+            columns = list(_COLUMNS),
+            keep = keep,
+            double_quote = False,
+            escape_char = '\\')
+        return
+    from ..sources import courtlistener  # noqa: PLC0415 (a cycle)
+    client = courtlistener.CourtListener(
+        bulk_folder = (
+            utilities.locate(bulk_folder, clerk) if bulk_folder else None),
+        bulk_date = utilities.to_date(bulk_date),
+        stream = utilities.to_bool(stream))
+    yield from client.read_bulk_chunks(
+        'dockets', columns = list(_COLUMNS), keep = keep)
 
 
 """ Private Functions """

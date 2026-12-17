@@ -126,16 +126,16 @@ coders = code_parties, code_case_type, code_outcome, cases_to_votes, cases_to_ju
 
 ## Add what is known about each opinion's author
 
-`add_biography` is a merger: it adds the columns of the roster's row for
+`add_biographies` is a merger: it adds the columns of the roster's row for
 the judge that each row names, and never adds or loses a row. To study whether
 the author of an opinion matters, name the column with the author's name and
 a prefix for the new columns:
 
 ```ini
 [wrangler]
-techniques = load_courtlistener, add_biography, filter_rows, keep_columns
+techniques = load_courtlistener, add_biographies, filter_rows, keep_columns
 
-[add_biography_parameters]
+[add_biographies_parameters]
 name = author
 prefix = author_
 indicator = author_found
@@ -154,14 +154,19 @@ found (its "matched"), which belongs in a description of the data.
 
 `add_executive` adds the president on the day each case was decided and the
 president's party, `add_legislature` the median NOMINATE score of each
-chamber of the Congress then sitting, `add_high_court` the Martin-Quinn
-score of the Supreme Court's median justice in the term then sitting, and
-`add_circuit` the makeup of the whole circuit's active judges (courtpy
-downloads the scores from their sources the first time):
+chamber of the Congress then sitting, `add_high_court_ideology` the
+ideology of the Supreme Court then sitting (the median justice's
+Martin-Quinn score, unless `measure` is `jcs` or `party` or `statistic` is
+`mean`), and `add_appellate_ideology` the ideology of the whole circuit's
+judges (courtpy downloads the scores from their sources the first time):
 
 ```ini
 [wrangler]
-techniques = load_courtlistener, add_executive, add_legislature, add_high_court, add_circuit, drop_text_columns
+techniques = load_courtlistener, add_executive, add_legislature, add_high_court_ideology, add_appellate_ideology, drop_text_columns
+
+[add_appellate_ideology_parameters]
+statistics = median, mean
+senior = true
 ```
 
 Each matches the case's date ("date_filed") to a table of date ranges, so a
@@ -193,22 +198,22 @@ columns = vote_reversal, judge_dissented
 ```
 
 In `Cases`, each judge's scores are numbered by the judge's seat
-(`judge_score_vote_reversal1`, ...), and `code_panels` (or `add_biography`)
+(`judge_score_vote_reversal1`, ...), and `code_panels` (or `add_biographies`)
 must come first, to find each seat's judge.
 
 ## Use the Supreme Court Database's coding
 
-For cases of the Supreme Court, `add_scdb` adds the
+For cases of the Supreme Court, `add_scotusdb` adds the
 [Supreme Court Database](https://scdb.la.psu.edu)'s coding of each case, with
-"scdb_" before the database's names for its variables. courtpy downloads the
-latest release the first time:
+"scotusdb_" before the database's names for its variables. courtpy downloads
+the latest release the first time:
 
 ```ini
 [general]
 label = outcome_reversal
 
 [wrangler]
-techniques = download_courtlistener, add_scdb, filter_rows, keep_columns
+techniques = download_courtlistener, add_scotusdb, filter_rows, keep_columns
 
 [download_courtlistener_parameters]
 source = courtlistener
@@ -216,18 +221,77 @@ method = bulk
 courts = scotus
 start_date = 2000-01-01
 
-[add_scdb_parameters]
+[add_scotusdb_parameters]
 columns = issueArea, decisionDirection, lcDispositionDirection
-indicator = in_scdb
+indicator = in_scotusdb
 
 [filter_rows_parameters]
-query = in_scdb
+query = in_scotusdb
 
 [keep_columns_parameters]
-columns = outcome_reversal, year, scdb_issueArea, scdb_lcDispositionDirection
+columns = outcome_reversal, year, scotusdb_issueArea, scotusdb_lcDispositionDirection
+```
+
+For cases of the courts of appeals, `add_high_court_review` adds the
+database's coding of the Supreme Court's decision of each case that the Court
+reviewed, with `high_court_reviewed` saying which. Name a folder of Supreme
+Court cases downloaded from CourtListener as `supreme_court_cases`, so that
+cases are matched by their docket numbers, and not only by the citations in
+their subsequent history:
+
+```ini
+[add_high_court_review_parameters]
+supreme_court_cases = courtlistener_scotus
+columns = caseDisposition, decisionDirection
 ```
 
 See [The Supreme Court Database](advanced.md#the-supreme-court-database).
+
+## Add the district court and judge each appeal reviews
+
+`add_trial_court` adds the docket number and judge of the district court
+whose decision each appeal reviews, from CourtListener's record of the court
+below or else from the opinion itself, and what is known about the judge
+(`trial_judge_party`, `trial_judge_jcs`, and so on). `add_panel_alignment`
+then adds whether each panel's majority shares the district judge's party,
+and that of its circuit's majority:
+
+```ini
+[wrangler]
+techniques = load_courtlistener, add_biographies, add_trial_court, add_appellate_ideology, add_panel_alignment
+
+[artist]
+techniques = outcome_by_district_judge, outcome_by_appointing_party
+
+[outcome_by_district_judge_parameters]
+interval = 0.95
+```
+
+## Draw outcomes by the judges' ideology
+
+The `outcome_by_` plots draw the rate of the label (or "column") by the
+judges who decided the cases: `outcome_by_appointing_president`,
+`outcome_by_appointing_party`, `outcome_by_jcs`,
+`outcome_by_behavioral_score` (with "score"), and `outcome_by_panel_ideology`
+(with `measure = party` or `jcs`), and over time with the ideology of the
+Supreme Court (`outcome_by_high_court`) or of each circuit
+(`outcome_by_appellate`, with "statistic" and "senior"). Each draws panels
+from `Cases` and votes from `Votes` (see `cases_to_votes`):
+
+```ini
+[wrangler]
+techniques = load_courtlistener, add_biographies, add_judge_jcs
+
+[add_biographies_parameters]
+columns = party, president
+
+[artist]
+techniques = outcome_by_appointing_president, outcome_by_jcs, outcome_by_appellate
+
+[outcome_by_appellate_parameters]
+statistic = mean
+senior = true
+```
 
 ## Add the Federal Judicial Center's record of each appeal
 

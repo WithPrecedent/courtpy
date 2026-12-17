@@ -28,7 +28,9 @@ def test_parse_court_listener(court_listener_folder: pathlib.Path) -> None:
     assert doe['panel_judges'] == 'LYNCH; HOWARD; THOMPSON'
     assert doe['panel_size'] == 3 and doe['author'] == 'LYNCH'
     assert doe['citations_case'] == '554 U.S. 570'
-    assert doe['citations_statute'].startswith('18 U.S.C. § 922')
+    # The U.S. Code is cited by section alone, and with its subsections.
+    assert doe['citations_statute_root'].startswith('18 U.S.C. § 922')
+    assert doe['citations_statute_full'].startswith('18 U.S.C. § 922(g)')
     assert doe['cite_federal_reporter'] and doe['published']
     assert table.loc['2', 'dissenting'] == 'THOMPSON'
     assert table.loc['2', 'civil_titlevii']

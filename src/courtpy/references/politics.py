@@ -11,7 +11,7 @@ governors of a state) can be its "source":
 | --- | --- | --- |
 | `add_executive` | `executive_name` and `executive_ideology` (the president's party: -1 for Democratic and 1 for Republican). | `executives`: each president's term, from "instructions/federal/presidents.csv". |
 | `add_legislature` | `senate_ideology` and `house_ideology`: the median DW-NOMINATE score of the members of each chamber of the Congress then sitting. Higher scores are more conservative. | `legislatures`: each Congress, from the file of members' ideology of https://voteview.com/data. |
-| `add_high_court` | `high_court_ideology`: the Martin-Quinn score of the median justice in the term of the Supreme Court then sitting (from October to September). Higher scores are more conservative. | `high_courts`: each term, from the "justices" file of https://mqscores.wustl.edu/measures.php. |
+| `add_high_court_ideology` | `high_court_ideology`: the median (or mean) of the justices' Martin-Quinn scores, Judicial Common Space scores, or parties of their appointing presidents, in the Supreme Court then sitting. Higher scores are more conservative. | `high_courts`: each term (from October to September), from the "justices" file of https://mqscores.wustl.edu/measures.php; or, for the parties, the justices serving on the day, from a roster of judges (see `courtpy.judges.court_ideology`). |
 
 Each takes "date" (the column with the date each case was decided, which is
 "date_filed" unless another is set) and the parameters of every merger of
@@ -20,32 +20,27 @@ Each takes "date" (the column with the date each case was decided, which is
 The sources' current files are downloaded by the judicial-common-space
 package when they are first needed (see `download`), and kept outside of
 projects (in "politics" in `courtpy.utilities.data_folder()`), where it and
-fjc-biographies look for them too.
-
-`build_table` makes a table of the political context of each year, with
-the columns of `presidents` ("president_party"), `martin_quinn`
-("supreme_court_median", ...), and `nominate` ("senate_median" and
-"house_median"). `load_politics` and `download_politics` (reference loaders,
-see `courtpy.loaders.ReferenceLoader`) start a study of the years
-themselves with a saved table or one that `build_table` makes.
+fjc-biographies look for them too. `download_mq` and `download_nominate`
+(reference loaders, see `courtpy.loaders.ReferenceLoader`) start a study of
+the scores themselves.
 
 Contents:
     AddExecutive: adds the executive in power when each case was decided.
-    AddHighCourt: adds the ideology of the Supreme Court when each case was
-        decided.
+    AddHighCourtIdeology: adds the ideology of the Supreme Court when each
+        case was decided.
     AddLegislature: adds the ideology of Congress when each case was
         decided.
     ByDate: makes a merger add the row of a table of date ranges that has
         each case's date.
-    DownloadPolitics: downloads the sources of the political context and
-        loads its table.
-    LoadPolitics: loads a table of the political context of each year.
-    build_table: makes a table of the political context of each year.
+    DownloadMq: downloads the Martin-Quinn scores of the justices and loads
+        them.
+    DownloadNominate: downloads the NOMINATE scores of the members of
+        Congress and loads them.
     download: downloads the files of Martin-Quinn and NOMINATE scores with
         judicial-common-space.
     executives: returns the term of each president.
-    high_courts: returns the Martin-Quinn score of the median justice in
-        each term of the Supreme Court.
+    high_courts: returns a summary of the ideology of the justices in each
+        term of the Supreme Court.
     justices: returns the Martin-Quinn and Judicial Common Space scores of
         each justice in each term.
     legislatures: returns the median NOMINATE scores of each chamber in each
@@ -61,9 +56,15 @@ Contents:
         justices' scores that each is.
     _FIRST_JANUARY_CONGRESS: the first Congress that met in January (under
         the Twentieth Amendment).
+    _HIGH_COURT_MEASURES: the measures of the justices' ideology that
+        `add_high_court_ideology` can summarize, by the column of
+        `justices` that has them (or `None` for the parties, which come from
+        a roster).
     _PRESIDENTS_FILE: the file of the presidents' terms.
     _SOURCES: the files that `download` gets, by what judicial-common-space
         calls each.
+    _SUPREME_COURT: courtpy's number for the Supreme Court and the Federal
+        Judicial Center's type for it.
 
 """
 
@@ -80,7 +81,7 @@ import pandas as pd
 
 from ..core import cases, utilities
 from ..wrangler import loaders
-from . import jcs
+from . import judges
 
 _CHAMBERS: dict[str, str] = {
     'Senate': 'senate_median', 'House': 'house_median'}
@@ -89,9 +90,12 @@ _COURT: dict[str, str] = {
     'min': 'supreme_court_min',
     'max': 'supreme_court_max'}
 _FIRST_JANUARY_CONGRESS: int = 74
+_HIGH_COURT_MEASURES: dict[str, str | None] = {
+    'martin_quinn': 'martin_quinn', 'jcs': 'jcs', 'party': None}
 _PRESIDENTS_FILE: pathlib.Path = (
     utilities.instructions_folder() / 'federal' / 'presidents.csv')
 _SOURCES: dict[str, str] = {'justices': 'martin_quinn', 'congress': 'congress'}
+_SUPREME_COURT: tuple[int, str] = (99, 'Supreme Court')
 
 
 class ByDate:
@@ -260,20 +264,106 @@ class AddLegislature(ByDate, amos.Merger):
 
 
 @dataclasses.dataclass
-class AddHighCourt(ByDate, amos.Merger):
+class AddHighCourtIdeology(ByDate, amos.Merger):
     """Adds the ideology of the Supreme Court when each case was decided.
 
-    Each case gets "high_court_ideology": the Martin-Quinn score of the
-    median justice (higher is more conservative) in the term of the Supreme
-    Court that was sitting on the case's date, from October 1 to September
-    30 (see `high_courts`). The file of Martin-Quinn scores is downloaded the
-    first time it is needed. Another table of high courts (such as a state's
-    supreme court) with the same columns can be its "source". See `ByDate`
-    for its parameters.
+    Each case gets "high_court_ideology", a summary of the ideology of the
+    justices of the Supreme Court that was sitting on the case's date. Its
+    "measure" says which:
+
+    | Measure | Summary of |
+    | --- | --- |
+    | `martin_quinn` (the default) | The justices' Martin-Quinn scores in the term (from October 1 to September 30), estimated from their votes. |
+    | `jcs` | The same scores put on the scale of the Judicial Common Space, which judges, presidents, and members of Congress share. |
+    | `party` | The parties of the presidents who appointed the justices serving on the day (-1 for Democratic and 1 for Republican), from a roster of judges (see `courtpy.judges.find_roster`). |
+
+    Higher scores are more conservative. Its "statistic" says how the
+    justices are summarized: "median" (the default, the median justice) or
+    "mean". The file of Martin-Quinn scores is downloaded the first time it
+    is needed (see `high_courts`). Another table of high courts (such as a
+    state's supreme court, with "start_date", "end_date", and
+    "high_court_ideology") can be its "source" for the scores, and a roster
+    for the parties. See `ByDate` for its other parameters.
 
     """
 
     added: ClassVar[tuple[str, ...]] = ('high_court_ideology',)
+
+    """ Public Methods """
+
+    def apply(
+        self,
+        item: amos.Dataset,
+        *,
+        source: Any = None,
+        columns: Sequence[str] | str | None = None,
+        date: str = 'date_filed',
+        measure: str = 'martin_quinn',
+        statistic: str = 'median',
+        prefix: str | None = None,
+        **kwargs: Any) -> amos.Dataset:
+        """Adds the ideology of the Supreme Court on each case's date.
+
+        Args:
+            item: the dataset of cases (or of votes).
+            source: for "martin_quinn" and "jcs", a table of high courts
+                (with "start_date", "end_date", and "high_court_ideology"),
+                or the path of one; for "party", a roster of judges.
+                Defaults to `None`, for the current file of Martin-Quinn
+                scores or the roster that `courtpy.judges.find_roster`
+                finds or makes.
+            columns: the columns of the table to add. Defaults to `None`,
+                for "high_court_ideology".
+            date: the column of `item` with the date each case was decided.
+                Defaults to "date_filed".
+            measure: "martin_quinn", "jcs", or "party". Defaults to
+                "martin_quinn".
+            statistic: "median" or "mean". Defaults to "median".
+            prefix: text to put before the name of the added column.
+                Defaults to `None`, for none.
+            **kwargs: other parameters of the merger, such as "indicator".
+
+        Raises:
+            KeyError: if `item` lacks `date`.
+            ValueError: if `measure` or `statistic` is not one that can be
+                used, or the added column would have the name of a column of
+                the data.
+
+        Returns:
+            The dataset, with the new column.
+
+        """
+        measure = _choose(measure, list(_HIGH_COURT_MEASURES), 'measure')
+        statistic = _choose(statistic, ['median', 'mean'], 'statistic')
+        if measure != 'party':
+            return super().apply(
+                item,
+                source = (
+                    high_courts(measure = measure, statistic = statistic)
+                    if source is None else source),
+                columns = columns, date = date, prefix = prefix, **kwargs)
+        data = item.data
+        cases.require_columns(data, [date], repr(self.name))
+        number, kind = _SUPREME_COURT
+        summary = judges.court_ideology(
+            data[date], pd.Series(number, index = data.index),
+            judges.find_roster(source, self.clerk), measures = 'party',
+            statistics = statistic, court_type = kind)
+        name = f'{prefix or ""}high_court_ideology'
+        if name in data.columns:
+            message = (
+                f'{self.name!r} would add a column named {name!r}, which the '
+                f'data already has: set "prefix" to tell them apart')
+            raise ValueError(message)
+        data[name] = summary[f'{statistic}_party'].to_numpy()
+        item.replace(data)
+        item.record(
+            self.name,
+            source = 'roster',
+            rows = len(data),
+            matched = int(data[name].notna().sum()),
+            created = [name])
+        return item
 
     def default_table(self) -> pd.DataFrame:
         """Returns the Martin-Quinn score of the median justice in each term.
@@ -286,73 +376,16 @@ class AddHighCourt(ByDate, amos.Merger):
 
 
 @dataclasses.dataclass
-class LoadPolitics(loaders.ReferenceLoader):
-    """Loads a table of the political context of each year.
+class DownloadMq(loaders.ReferenceLoader):
+    """Downloads the Martin-Quinn scores of the justices and loads them.
 
-    The table starts a study of the years themselves. Its "source" is the
-    path of a saved table of years (in any format that the clerk knows).
-    Without one, the table is made from the sources' current files (see
-    `build_table`), which are downloaded first if they are missing, and
-    "supreme_court", "congress", "score", and "common_space" are passed to
-    `build_table`. To add the political context to parsed cases, use
-    `add_executive`, `add_legislature`, and `add_high_court` instead.
-
-    """
-
-    """ Public Methods """
-
-    def load(
-        self,
-        source: Any,
-        *,
-        supreme_court: bool | pathlib.Path | str | None = None,
-        congress: bool | pathlib.Path | str | None = None,
-        score: str = 'nominate_dim1',
-        common_space: bool | pathlib.Path | str = False,
-        **kwargs: Any) -> Any:
-        """Returns the table of years.
-
-        Args:
-            source: the path of a saved table of years, or "current" to make
-                the table from the sources' current files.
-            supreme_court: the file of the justices' Martin-Quinn scores, or
-                "false" to leave them out (see `build_table`). Defaults to
-                `None`, for the current file.
-            congress: the file of the ideology of every member of Congress,
-                or "false" to leave it out. Defaults to `None`, for the
-                current file.
-            score: the column of the file of Congress with the score to use.
-                Defaults to "nominate_dim1".
-            common_space: the file of Judicial Common Space medians, or
-                "true" for the current file. Defaults to `False`, which
-                leaves them out.
-            **kwargs: parameters for `read`, for a saved table.
-
-        Returns:
-            The table, with a "year" column.
-
-        """
-        path = self._locate(source)
-        if path is not None:
-            return self.read(path, **kwargs)
-        common = self._choose(common_space)
-        return build_table(
-            self._choose(supreme_court),
-            self._choose(congress),
-            score = score,
-            common_space = False if common is None else common)
-
-
-@dataclasses.dataclass
-class DownloadPolitics(loaders.ReferenceLoader):
-    """Downloads the sources of the political context and loads its table.
-
-    The files of Martin-Quinn and NOMINATE scores (and, with "common_space",
-    of Judicial Common Space medians) are downloaded unless they are there
-    already, or "refresh" is true (see `download` and
-    `courtpy.jcs.download`). Then the table of years is made from them (see
-    `build_table`). Its "source" is the data folder whose "politics" (and
-    "jcs") folder keeps the files, which is
+    The file of the justices' Martin-Quinn scores is downloaded unless it is
+    there already, or "refresh" is true (see `download`). Its "kind" says
+    what is loaded: "justices" (the default, a row for each justice in each
+    term, with the score on the scale of the Judicial Common Space too; see
+    `justices`) or "terms" (a row for each term, with the median, lowest,
+    and highest score; see `martin_quinn`). Its "source" is the data folder
+    whose "politics" folder keeps the file, which is
     `courtpy.utilities.data_folder()` unless another is set.
 
     """
@@ -363,107 +396,99 @@ class DownloadPolitics(loaders.ReferenceLoader):
         self,
         source: Any,
         *,
-        supreme_court: bool | str = True,
-        congress: bool | str = True,
-        score: str = 'nominate_dim1',
-        common_space: bool | str = False,
+        kind: str = 'justices',
         refresh: bool | str = False,
         session: Any = None,
         **kwargs: Any) -> pd.DataFrame:
-        """Downloads the sources' files and returns the table of years.
+        """Downloads the file and returns the table of the scores.
 
         Args:
             source: the data folder, or "current" for
                 `utilities.data_folder()`.
-            supreme_court: whether to download and add the Martin-Quinn
-                scores of the Supreme Court. Defaults to `True`.
-            congress: whether to download and add the NOMINATE scores of
-                Congress. Defaults to `True`.
-            score: the column of the file of Congress with the score to use.
-                Defaults to "nominate_dim1".
-            common_space: whether to download and add the Judicial Common
-                Space medians. Defaults to `False`.
-            refresh: whether to download the files even if they are there.
+            kind: "justices" or "terms". Defaults to "justices".
+            refresh: whether to download the file even if it is there.
                 Defaults to `False`.
             session: an object with a `get` method like a
                 `requests.Session`. Defaults to `None`, in which case one is
                 made.
             **kwargs: not used.
 
+        Raises:
+            ValueError: if `kind` is not "justices" or "terms".
+
         Returns:
-            The table, with a "year" column (see `build_table`).
+            The table.
 
         """
-        folder = self._locate(source)
-        overwrite = utilities.to_bool(refresh)
-        chosen = {
-            'justices': utilities.to_bool(supreme_court),
-            'congress': utilities.to_bool(congress)}
-        wanted = [kind for kind, use in chosen.items() if use]
-        paths: dict[str, Any] = download(
-            folder, kinds = wanted, overwrite = overwrite,
-            session = session) if wanted else {}
-        medians: pathlib.Path | bool = False
-        if utilities.to_bool(common_space):
-            medians = jcs.download(
-                folder, kinds = 'medians', overwrite = overwrite,
-                session = session)['medians']
-        return build_table(
-            paths.get('justices', False),
-            paths.get('congress', False),
-            score = score,
-            common_space = medians)
+        kind = _choose(kind, ['justices', 'terms'], 'kind')
+        path = download(
+            self._locate(source), kinds = 'justices',
+            overwrite = utilities.to_bool(refresh),
+            session = session)['justices']
+        return justices(path) if kind == 'justices' else martin_quinn(path)
 
 
-def build_table(
-    supreme_court: pd.DataFrame | pathlib.Path | str | bool | None = None,
-    congress: pd.DataFrame | pathlib.Path | str | bool | None = None,
-    *,
-    score: str = 'nominate_dim1',
-    common_space: pd.DataFrame | pathlib.Path | str | bool = False) -> (
-        pd.DataFrame):
-    """Makes a table of the political context of each year.
+@dataclasses.dataclass
+class DownloadNominate(loaders.ReferenceLoader):
+    """Downloads the NOMINATE scores of the members of Congress and loads them.
 
-    Args:
-        supreme_court: the file of the justices' Martin-Quinn scores in each
-            term (see `martin_quinn`). Defaults to `None`, in which case the
-            current file is used, which is downloaded unless it was before
-            (see `download`). `False` leaves the court's scores out of the
-            table.
-        congress: the file of the ideology of every member of Congress (see
-            `nominate`). Defaults to `None`, in which case the current file
-            is used, which is downloaded unless it was before. `False`
-            leaves the scores of Congress out of the table.
-        score: the column of `congress` with the score to use. Defaults to
-            "nominate_dim1".
-        common_space: the file of Judicial Common Space medians (see
-            `courtpy.jcs.medians`). Defaults to `False`, which leaves them out
-            of the table. `True` uses the current file, which is downloaded
-            unless it was before.
-
-    Returns:
-        A table with a "year" column and the columns of `presidents`,
-            `martin_quinn`, `nominate`, and (with `common_space`)
-            `courtpy.jcs.medians`, for every year that any of them has. A
-            year that a source lacks has missing values for it.
+    The file of the ideology of every member of every Congress (from
+    https://voteview.com/data) is downloaded unless it is there already, or
+    "refresh" is true (see `download`). Its "kind" says what is loaded:
+    "chambers" (the default, a row for each Congress, with the median score
+    of each chamber and the days it sat; see `legislatures`), "years" (a row
+    for each year; see `nominate`), or "members" (the file itself, a row for
+    each member of each Congress). "score" names the score to summarize
+    ("nominate_dim1" unless another is set). Its "source" is the data folder
+    whose "politics" folder keeps the file, which is
+    `courtpy.utilities.data_folder()` unless another is set.
 
     """
-    tables = [presidents()]
-    if supreme_court is not False:
-        tables.append(martin_quinn(
-            None if supreme_court is True else supreme_court))
-    if congress is not False:
-        tables.append(nominate(
-            None if congress is True else congress, score = score))
-    if common_space is not False:
-        tables.append(jcs.medians(
-            None if common_space is True else common_space))
-    years = sorted(set().union(*(table['year'].tolist() for table in tables)))
-    context = amos.Dataset(pd.DataFrame({'year': years}))
-    merger = amos.mergers.MergeKeys()
-    for table in tables:
-        merger.apply(context, source = table, on = 'year')
-    return context.data
+
+    """ Public Methods """
+
+    def load(
+        self,
+        source: Any,
+        *,
+        kind: str = 'chambers',
+        score: str = 'nominate_dim1',
+        refresh: bool | str = False,
+        session: Any = None,
+        **kwargs: Any) -> pd.DataFrame:
+        """Downloads the file and returns the table of the scores.
+
+        Args:
+            source: the data folder, or "current" for
+                `utilities.data_folder()`.
+            kind: "chambers", "years", or "members". Defaults to
+                "chambers".
+            score: the column of the file with the score to summarize.
+                Defaults to "nominate_dim1".
+            refresh: whether to download the file even if it is there.
+                Defaults to `False`.
+            session: an object with a `get` method like a
+                `requests.Session`. Defaults to `None`, in which case one is
+                made.
+            **kwargs: not used.
+
+        Raises:
+            ValueError: if `kind` is not one of those.
+
+        Returns:
+            The table.
+
+        """
+        kind = _choose(kind, ['chambers', 'years', 'members'], 'kind')
+        path = download(
+            self._locate(source), kinds = 'congress',
+            overwrite = utilities.to_bool(refresh),
+            session = session)['congress']
+        if kind == 'members':
+            return _read(path, 'congress')
+        if kind == 'years':
+            return nominate(path, score = score)
+        return legislatures(path, score = score)
 
 
 def download(
@@ -529,7 +554,7 @@ def justices(
     `judicial_common_space.politics.justices` reads the scores and puts each
     Martin-Quinn score on the scale of the Judicial Common Space. The
     justices have the numbers that the Supreme Court Database gives them, so
-    the scores can be added to its votes (see `courtpy.scdb.votes`) with the
+    the scores can be added to its votes (see `courtpy.scotusdb.votes`) with the
     `merge_keys` technique of `amos`, by "term" and "justice".
 
     Args:
@@ -706,32 +731,44 @@ def executives(source: pathlib.Path | str | None = None) -> pd.DataFrame:
 
 
 def high_courts(
-    source: pd.DataFrame | pathlib.Path | str | None = None) -> pd.DataFrame:
-    """Returns the Martin-Quinn score of the median justice in each term.
+    source: pd.DataFrame | pathlib.Path | str | None = None,
+    *,
+    measure: str = 'martin_quinn',
+    statistic: str = 'median') -> pd.DataFrame:
+    """Returns a summary of the ideology of the justices in each term.
 
     Args:
         source: the "justices" file of the Martin-Quinn scores (see
             `justices`), as a path or a table. Defaults to `None`, in which
             case the current file is used, which is downloaded unless it was
             before (see `download`).
+        measure: the justices' scores to summarize: "martin_quinn" or "jcs"
+            (the same scores on the scale of the Judicial Common Space).
+            Defaults to "martin_quinn".
+        statistic: "median" or "mean". Defaults to "median".
 
     Raises:
         KeyError: if `source` lacks a column that is needed.
+        ValueError: if `measure` or `statistic` is not one of those.
 
     Returns:
         A table with "term" (the year in which the term began),
             "start_date" (October 1 of that year), "end_date" (September 30
-            of the next), and "high_court_ideology" (the score of the median
-            justice; see `martin_quinn`).
+            of the next), and "high_court_ideology" (the summary of the
+            justices' scores in the term). A term in which a justice was
+            replaced has the scores of both.
 
     """
-    terms = martin_quinn(source)
-    years = terms['year'].astype(int)
+    column = _choose(measure, ['martin_quinn', 'jcs'], 'measure')
+    how = _choose(statistic, ['median', 'mean'], 'statistic')
+    scores = justices(source).dropna(subset = ['term', column])
+    summary = scores.groupby('term')[column].agg(how)
+    years = summary.index.to_series().astype(int).reset_index(drop = True)
     return pd.DataFrame({
         'term': years,
         'start_date': pd.to_datetime(years.astype(str) + '-10-01'),
         'end_date': pd.to_datetime((years + 1).astype(str) + '-09-30'),
-        'high_court_ideology': terms['supreme_court_median'].to_numpy()})
+        'high_court_ideology': summary.to_numpy(dtype = 'float64')})
 
 
 def legislatures(
@@ -772,6 +809,28 @@ def legislatures(
 
 
 """ Private Functions """
+
+
+def _choose(value: Any, allowed: Sequence[str], name: str) -> str:
+    """Returns a choice among a few words, checked.
+
+    Args:
+        value: the choice, such as "Median".
+        allowed: the words that can be chosen, in lower case.
+        name: the name of the parameter, for the error.
+
+    Raises:
+        ValueError: if `value` is not one of `allowed`.
+
+    Returns:
+        The choice, in lower case and without spaces around it.
+
+    """
+    text = str(value).strip().lower()
+    if text not in allowed:
+        message = f'{name} must be one of {list(allowed)}, not {value!r}'
+        raise ValueError(message)
+    return text
 
 
 def _read(

@@ -45,7 +45,7 @@ import pandas as pd
 
 from ...core import cases, datasets, utilities
 from ...wrangler import shapers
-from ._biographies import _ROW, AddBiography, by_seat
+from ._biographies import _ROW, AddBiographies, by_seat, find_roster
 from ._roster import Roster
 
 # Names of the columns that the techniques add to the tables that they make
@@ -80,7 +80,7 @@ class CodePanels(amos.Munger):
     the place of the judge's name in "panel_judges": "judge_name1" (the
     judge's name as the Federal Judicial Center reports it) and "judge_nid1"
     (the center's number for the judge), "judge_name2" and "judge_nid2", and
-    so on (as `add_biography` numbers the judges of cases), for
+    so on (as `add_biographies` numbers the judges of cases), for
     as many names as the longest panel lists. A name that is not matched
     leaves its place missing, so the judges after it keep theirs, and a case
     with fewer names has missing values in the rest. For each attribute in
@@ -96,8 +96,8 @@ class CodePanels(amos.Munger):
     judges they name are added as "author_name" (the first author found),
     "concurring_names", and "dissenting_names".
 
-    The judges of each case are found as `add_biography` finds them (see
-    `AddBiography`), in a table with a row for each judge on each case, and
+    The judges of each case are found as `add_biographies` finds them (see
+    `AddBiographies`), in a table with a row for each judge on each case, and
     the case gets summaries of its rows (as the `merge_summary` technique of
     `amos` adds them).
 
@@ -128,8 +128,8 @@ class CodePanels(amos.Munger):
         Args:
             data: the parsed cases.
             roster: a roster, the table of one, or the path of a saved one.
-                Defaults to `None`, in which case the roster saved in
-                "judges" in `utilities.data_folder()` is used.
+                Defaults to `None`, for the roster that `find_roster` finds
+                or makes.
             **kwargs: not used.
 
         Returns:
@@ -138,7 +138,7 @@ class CodePanels(amos.Munger):
         """
         cases.require_columns(
             data, ['panel_judges', 'court_num', 'year'], self.name)
-        judges = Roster.create(roster)
+        judges = find_roster(roster)
         described = judges.described
         data['panel_judges'] = _resolve_panels(data, judges)
         seated = _named(
@@ -209,8 +209,8 @@ class CasesToVotes(shapers.Converter, amos.Shaper):
         Args:
             data: the parsed cases.
             roster: a roster, the table of one, or the path of a saved one.
-                Defaults to `None`, in which case the roster saved in
-                "judges" in `utilities.data_folder()` is used.
+                Defaults to `None`, for the roster that `find_roster` finds
+                or makes.
             outcomes: names of the columns with the outcomes of the cases,
                 for which each judge's vote is added. Defaults to `None`, in
                 which case they are the columns whose names start with
@@ -256,8 +256,8 @@ class DocketsToVotes(shapers.Converter, amos.Shaper):
         Args:
             data: the table of dockets, labeled by "case_docket".
             roster: a roster, the table of one, or the path of a saved one.
-                Defaults to `None`, in which case the roster saved in
-                "judges" in `utilities.data_folder()` is used.
+                Defaults to `None`, for the roster that `find_roster` finds
+                or makes.
             outcomes: names of the columns with the outcomes of the cases,
                 for which each judge's vote is added. Defaults to `None`, in
                 which case they are the columns whose names start with
@@ -441,9 +441,8 @@ class CasesToJudges(shapers.Converter, amos.Shaper):
         Args:
             data: a table of votes (see `vote_table`), or the parsed cases.
             roster: for a table of cases, a roster, the table of one, or the
-                path of a saved one. Defaults to `None`, in which case the
-                roster saved in "judges" in `utilities.data_folder()` is
-                used.
+                path of a saved one. Defaults to `None`, for the roster that
+                `find_roster` finds or makes.
             outcomes: for a table of cases, names of the columns with the
                 outcomes of the cases, for which each judge's vote is added.
                 Defaults to `None`, in which case they are the columns whose
@@ -488,7 +487,7 @@ def panel_compositions(
 
     Args:
         data: the cases, with "judge_party1" and so on (from
-            `add_biography`) or "panel_party" and "panel_found" (from
+            `add_biographies`) or "panel_party" and "panel_found" (from
             `code_panels`).
         size: the number of judges on the panels to describe. Defaults to 3.
 
@@ -516,7 +515,7 @@ def republican_appointees(
 
     The judges' parties are those of the presidents who appointed them (-1
     for a Democrat and 1 for a Republican). They are read from each seat's
-    "judge_party1", "judge_party2", and so on (which `add_biography` adds to
+    "judge_party1", "judge_party2", and so on (which `add_biographies` adds to
     cases), or else from "panel_party" (the mean party) and "panel_found"
     (the number of judges found), which `code_panels` adds.
 
@@ -554,7 +553,7 @@ def republican_appointees(
         return averaged.rename('republican_appointees')
     message = (
         f'counting the Republican appointees of panels needs {seats} (from '
-        f'add_biography) or "panel_party" and "panel_found" (from '
+        f'add_biographies) or "panel_party" and "panel_found" (from '
         f'code_panels)')
     raise KeyError(message)
 
@@ -572,7 +571,7 @@ def vote_table(
     id and the judge's place among them (such as "4567890-2"). Cases with no
     judge who is found are left out. The table is made as `amos` reshapes
     and merges data: the `lists_to_rows` technique makes a row for each name,
-    and `add_biography` (see `AddBiography`) adds the judge that each
+    and `add_biographies` (see `AddBiographies`) adds the judge that each
     name refers to. The columns are:
 
     | Column | Meaning |
@@ -590,8 +589,8 @@ def vote_table(
             "year". "authors", "concurring", and "dissenting" are used if
             they are there.
         roster: a roster, the table of one, or the path of a saved one.
-            Defaults to `None`, in which case the roster saved in "judges" in
-            `utilities.data_folder()` is used.
+            Defaults to `None`, for the roster that `find_roster` finds or
+            makes.
         outcomes: names of the columns with the outcomes of the cases.
             Defaults to `None`, in which case they are the columns whose
             names start with "outcome_".
@@ -612,7 +611,7 @@ def vote_table(
     if outcomes is None:
         outcomes = [c for c in data.columns if str(c).startswith('outcome_')]
     cases.require_columns(data, outcomes, 'a table of votes')
-    judges = Roster.create(roster)
+    judges = find_roster(roster)
     described = judges.described
     panel = _named(data, 'panel_judges', judges, ['judge', *described])
     origins = panel[_CASE].to_numpy()
@@ -709,7 +708,7 @@ def _named(
     """Finds the judges that a column of the cases names.
 
     The `lists_to_rows` technique of `amos` makes a row for each name that a
-    case lists, and `AddBiography` finds the judge that each name refers to.
+    case lists, and `AddBiographies` finds the judge that each name refers to.
 
     Args:
         data: the parsed cases, with "court_num" and "year".
@@ -718,7 +717,7 @@ def _named(
             lists of names (as `split_values` makes them).
         roster: the roster to find the judges in.
         columns: the columns to add for each judge, other than "nid" (see
-            `AddBiography`). Defaults to an empty `tuple`.
+            `AddBiographies`). Defaults to an empty `tuple`.
         unmatched: whether to keep the names that are not matched, with
             missing values. Defaults to `False`.
 
@@ -742,7 +741,7 @@ def _named(
     # A case with no names has one row, whose name is missing, so each name's
     # place is its row among its case's.
     listed[_SEAT] = listed.groupby(_CASE).cumcount() + 1
-    merged = AddBiography().apply(
+    merged = AddBiographies().apply(
         amos.Dataset(listed),
         source = roster,
         name = _NAME,

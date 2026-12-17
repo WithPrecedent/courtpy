@@ -289,7 +289,8 @@ def make_court_rules(
     column: str = 'court',
     *,
     prefix: str = '',
-    levels: Sequence[str] | None = None) -> list[dict[str, Any]]:
+    levels: Sequence[str] | None = None,
+    names: Sequence[str] = _COURT_NAME_COLUMNS) -> list[dict[str, Any]]:
     """Returns rules that find a case's court from its name.
 
     Each court of the jurisdiction's table of courts (see
@@ -315,6 +316,9 @@ def make_court_rules(
         levels: the levels of courts (as in the table's "level") to try, in
             order. Courts of other levels are left out. Defaults to `None`,
             which tries every court in the order of the table.
+        names: the columns of the table with patterns of the courts' names,
+            in the order they are tried. Defaults to `_COURT_NAME_COLUMNS`
+            ("opinion_name" and then "fjc_name").
 
     Returns:
         The rules, as `dict`s with the columns of a file of rules. They are
@@ -330,13 +334,13 @@ def make_court_rules(
         table = table[table['level'].isin(rank)].sort_values(
             'level', key = lambda found: found.map(rank), kind = 'stable')
     made: list[dict[str, Any]] = []
-    for names in _COURT_NAME_COLUMNS:
+    for column_of_names in names:
         for number, name, pattern in zip(
-                table['court_num'], table['court'], table[names],
+                table['court_num'], table['court'], table[column_of_names],
                 strict = True):
             if pd.isna(pattern) or not str(pattern).strip():
                 continue
-            note = f'From the {names} of {name} in courts.csv'
+            note = f'From the {column_of_names} of {name} in courts.csv'
             for made_name, value in (
                     ('court_num', str(number)), ('court_name', str(name))):
                 made.append({

@@ -132,6 +132,9 @@ _ROLES: tuple[tuple[str, str], ...] = (
     ('trial court', 'majority'))
 _BULK_KINDS: tuple[str, ...] = (
     'courts', 'dockets', 'opinion-clusters', 'citations', 'opinions')
+# Bulk files that courtpy reads if they are there, but that do not decide
+# which date of the bulk data is used.
+_BULK_OPTIONAL_KINDS: tuple[str, ...] = ('originating-court-information',)
 _BULK_BUFFER_BYTES: int = 200 * 1024 * 1024
 _BULK_DATE: re.Pattern[str] = re.compile(r'(\d{4}-\d{2}-\d{2})\.csv\.bz2$')
 # "source" is left out because it is a number in the dockets file but letters
@@ -883,6 +886,44 @@ class CourtListener:
         logger.info('read %d dockets', len(found))
         return found
 
+    def _bulk_originating_courts(
+        self,
+        ids: set[int]) -> dict[int, dict[str, Any]]:
+        """Returns the information about the courts that dockets came from.
+
+        CourtListener keeps, for a docket of an appeal, what it knows about
+        the case in the court below ("originating court information"): its
+        docket number there ("docket_number"), the judge it was assigned to
+        ("assigned_to_str" and "assigned_to_id"), and its dates. The file
+        is read only if there are records to look for. A bulk date without
+        the file (or a file that cannot be read) leaves the cases without
+        them, with a warning, since they are not needed to parse the cases.
+
+        Args:
+            ids: ids of the records of the dockets of the cases being
+                extracted.
+
+        Returns:
+            Each record (converted with `_convert_bulk_row`), by its id.
+
+        """
+        found: dict[int, dict[str, Any]] = {}
+        if not ids:
+            return found
+        try:
+            for row in self.read_bulk_rows(
+                    'originating-court-information', keep = {'id': ids}):
+                found[int(row['id'])] = _convert_bulk_row(row)
+                if len(found) == len(ids):
+                    break
+        except Exception as error:  # noqa: BLE001
+            logger.warning(
+                'could not read the originating court information, so the '
+                'cases have no docket numbers or judges of the courts '
+                'below from CourtListener: %s', error)
+        logger.info('read %d records of originating courts', len(found))
+        return found
+
     def _bulk_file_url(self, kind: str) -> str:
         """Returns the address of the bulk file of one kind.
 
@@ -914,18 +955,19 @@ class CourtListener:
         """Returns the name of the bulk file of one kind.
 
         Args:
-            kind: one of `_BULK_KINDS`.
+            kind: one of `_BULK_KINDS` or `_BULK_OPTIONAL_KINDS`.
 
         Raises:
-            ValueError: if `kind` is not one of `_BULK_KINDS`.
+            ValueError: if `kind` is not one of them.
 
         Returns:
             The file's name, such as "opinions-2026-09-30.csv.bz2", for the date
                 from `resolve_bulk_date`.
 
         """
-        if kind not in _BULK_KINDS:
-            message = f'kind must be one of {list(_BULK_KINDS)}, not {kind!r}'
+        known = (*_BULK_KINDS, *_BULK_OPTIONAL_KINDS)
+        if kind not in known:
+            message = f'kind must be one of {list(known)}, not {kind!r}'
             raise ValueError(message)
         return f'{kind}-{self.resolve_bulk_date()}.csv.bz2'
 
@@ -990,6 +1032,10 @@ class CourtListener:
         dockets = self._bulk_dockets(
             {int(c['docket_id']) for c in clusters.values()})
         citations = self._bulk_citations(set(clusters))
+        originating = self._bulk_originating_courts({
+            int(docket['originating_court_information_id'])
+            for docket in dockets.values()
+            if docket.get('originating_court_information_id')})
         paths: dict[int, pathlib.Path] = {}
         for cluster_id, cluster in clusters.items():
             docket = dockets[int(cluster['docket_id'])]
@@ -1003,6 +1049,9 @@ class CourtListener:
                 'court': court_records.get(court, {'id': court}),
                 'cluster': cluster,
                 'docket': docket,
+                'originating_court': originating.get(
+                    _integer(docket.get('originating_court_information_id'))
+                    or -1),
                 'citations': citations.get(cluster_id, []),
                 'opinions': []})
             paths[cluster_id] = path
@@ -1191,6 +1240,41 @@ class CourtListener:
                     found[cluster_id].append(slim_opinion(opinion))
         return found
 
+    def _originating_court(
+        self,
+        docket: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Returns what CourtListener knows about a docket's court below.
+
+        A docket of an appeal can have "originating court information": its
+        docket number in the court below and the judge it was assigned to
+        there, among other things. The docket has it inline, or the address
+        or id of its record, which is then downloaded (one more request).
+
+        Args:
+            docket: the docket, from the API.
+
+        Returns:
+            The record, or `None` if the docket has none or it cannot be
+                downloaded (which is logged, since the case does not need
+                it).
+
+        """
+        for field in ('original_court_info', 'originating_court_information'):
+            if isinstance(docket.get(field), Mapping):
+                return dict(docket[field])
+        record_id = _integer(docket.get('originating_court_information_id'))
+        if record_id is None:
+            record_id = _id_from_url(docket.get('originating_court_information'))
+        if record_id is None:
+            return None
+        try:
+            return dict(self.get(f'originating-court-information/{record_id}/'))
+        except CourtListenerError as error:
+            logger.warning(
+                'could not download originating court information %s: %s',
+                record_id, error)
+            return None
+
     def _space_requests(self) -> None:
         """Waits until `min_interval` seconds have passed since the last one.
 
@@ -1242,6 +1326,8 @@ class CourtListener:
             docket_record = {
                 k: v for k, v in self.get(f'dockets/{docket_id}/').items()
                 if k not in options._DOCKET_SKIPPED}
+        originating = (
+            self._originating_court(docket_record) if docket_record else None)
         court_id = (
             (court or {}).get('id') or (docket_record or {}).get('court_id'))
         if court is None and docket_record and docket_record.get('court_id'):
@@ -1252,6 +1338,7 @@ class CourtListener:
             'cluster': {
                 k: v for k, v in cluster.items() if k != 'sub_opinions'},
             'docket': docket_record,
+            'originating_court': originating,
             'citations': citation_strings(cluster.get('citations', [])),
             'opinions': list(opinions)}
         path = case_path(folder, str(court_id or 'unknown'), cluster['id'])
@@ -1423,7 +1510,10 @@ def read_case(path: pathlib.Path | str) -> cases.Case:
     "lower_court_num" and "lower_court_name" are those of the court appealed
     from, by the docket's id for it. Each is `None` if the table does not
     have the court (the header rules then look for the court appealed from
-    in the history).
+    in the history). A case whose record has CourtListener's information
+    about the court below has "originating_docket" (its docket number
+    there) and "originating_judge" (the judge it was assigned to there), as
+    CourtListener writes them.
 
     Args:
         path: path of a case saved by `CourtListener`.
@@ -1437,6 +1527,7 @@ def read_case(path: pathlib.Path | str) -> cases.Case:
     cluster = record.get('cluster') or {}
     docket = record.get('docket') or {}
     court = record.get('court') or {}
+    originating = record.get('originating_court') or {}
     opinions = sorted(
         record.get('opinions') or [],
         key = lambda o: (
@@ -1529,6 +1620,13 @@ def read_case(path: pathlib.Path | str) -> cases.Case:
             cluster.get('nature_of_suit'), docket.get('nature_of_suit'))
             or None,
         'url': _url(cluster)}
+    # Cases of appeals that CourtListener has a record of the court below for
+    # get its docket number and judge there (see `add_trial_court`).
+    if _first(originating.get('docket_number')):
+        metadata['originating_docket'] = _first(originating.get('docket_number'))
+    if _first(originating.get('assigned_to_str')):
+        metadata['originating_judge'] = _first(
+            originating.get('assigned_to_str'))
     # Only cases of the Supreme Court have an id in the Supreme Court
     # Database, so other tables of cases get no column for it.
     if _first(cluster.get('scdb_id')):
