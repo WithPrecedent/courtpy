@@ -88,6 +88,20 @@ def test_statute_citations() -> None:
         '42 U.S.C. 1983; 18 U.S.C. § 922(g)(1); 21 U.S.C. §§ 841(a)(1) through 846')
 
 
+def test_sentencing_guidelines_citations() -> None:
+    # The commentary is kept with its nested parentheses, and a note whose
+    # parenthesis never closes is left out at once (the pattern in 0.8.0
+    # backtracked for hours on it).
+    found = apply(
+        'citations',
+        opinion = (
+            'See U.S.S.G. § 2D1.1, comment. (n.7(A)) (2018), and U.S.S.G. '
+            '§ 3B1.1, comment. (backg\'d an unclosed note that runs on for a '
+            'long while without its parenthesis 12 34 56 78 90'))
+    assert found['citations_admin'] == (
+        'U.S.S.G. § 2D1.1, comment. (n.7(A)) (2018); U.S.S.G. § 3B1.1')
+
+
 def test_review_rules() -> None:
     found = apply(
         'review',

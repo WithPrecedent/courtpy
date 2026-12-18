@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.8.1
+
+### Fixed
+
+* The Sentencing Guidelines rule in `citations` no longer stalls on
+  commentary whose parenthesis never closes ("comment. (backg'd ..."). Its
+  pattern for the commentary backtracked exponentially, so the parser never
+  finished such an opinion and a parse of many cases hung on its chunk. It
+  finds the same citations as before.
+
 ## 0.8.0
 
 ### Added

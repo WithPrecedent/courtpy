@@ -1,6 +1,6 @@
 column,name,kind,pattern,value,flags,separator,note
 opinion,citations_admin,matches,\d* C\.F\.R\. §§* \d\d*.*?(?=\W?),,,; ,CFR
-opinion,citations_admin,matches,"(?:U\.?\s*S\.?\s*S\.?\s*G\.?|USSG|U\.?\s*S\.?\s*Sent'?g\.?\s+Guidelines(?:\s+Manual)?|(?:Federal\s+)?Sentencing\s+Guidelines(?:\s+Manual)?)\s*(?:(?:\xa7+|Sec\.?)\s*\d+[A-Z]+\d+\.\d+(?:\([a-zA-Z0-9]+\))*|Ch\.?\s*\d+[A-Z]?(?:,\s*Pt\.?\s*[A-Z0-9]+)?|App\.?\s*[A-Z0-9]+)(?:,\s*(?:p\.s\.|intro\.\s*comment\.|comment\.\s*\((?:[^()]+|\([^()]*\))*\)))?(?:\s*\((?:U\.?\s*S\.?\s*Sentencing\s+Comm'?n\s+)?\d{4}\))?",,ignorecase,; ,Sent_Guide
+opinion,citations_admin,matches,"(?:U\.?\s*S\.?\s*S\.?\s*G\.?|USSG|U\.?\s*S\.?\s*Sent'?g\.?\s+Guidelines(?:\s+Manual)?|(?:Federal\s+)?Sentencing\s+Guidelines(?:\s+Manual)?)\s*(?:(?:\xa7+|Sec\.?)\s*\d+[A-Z]+\d+\.\d+(?:\([a-zA-Z0-9]+\))*|Ch\.?\s*\d+[A-Z]?(?:,\s*Pt\.?\s*[A-Z0-9]+)?|App\.?\s*[A-Z0-9]+)(?:,\s*(?:p\.s\.|intro\.\s*comment\.|comment\.\s*\((?:[^()]|\([^()]*\))*\)))?(?:\s*\((?:U\.?\s*S\.?\s*Sentencing\s+Comm'?n\s+)?\d{4}\))?",,ignorecase,; ,Sent_Guide
 opinion,citations_case,matches,\d+ (?:F\.(?:[23]d|4th)|U\.S\.|S\. ?Ct\.) \d+,,ignorecase,; ,case_pat
 opinion,citations_statute,matches,ADMINISTRATIVE PROCEDURE ACT §§* \d\d*.?\b,,ignorecase,; ,APA
 opinion,citations_statute,matches,FED(?:\.|ERAL) R(?:\.|ULES?) (?:OF )?APP(?:\.|ELLATE) P(?:\.|ROC\.|ROCEDURE) (?:§§? ?)?\d+(?:\(\w+\))*,,ignorecase,; ,Fed_App_P
