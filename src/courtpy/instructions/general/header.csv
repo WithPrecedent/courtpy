@@ -22,8 +22,8 @@ party1,party1_cross_appellant,flags,CROSS[-–— ]APPELLANT,,"ignorecase, dotal
 party1,party1_cross_appellee,flags,CROSS[-–— ]APPELLEE,,"ignorecase, dotall",,
 party1,party1_appellant,flags,(?<!CROSS-)(?<!CROSS )(?<!CROSS–)(?<!CROSS—)APPELLANT,,"ignorecase, dotall",,
 party1,party1_appellee,flags,(?<!CROSS-)(?<!CROSS )(?<!CROSS–)(?<!CROSS—)APPELLEE,,"ignorecase, dotall",,
-party1,party1_plaintiff,flags,PLAINTIF,,"ignorecase, dotall",,
-party1,party1_defendant,flags,DEFENDANT,,"ignorecase, dotall",,
+party1,party1_plaintiff,flags,(?<!COUNTER)(?<!COUNTER[-–— ])(?<!COUNTERCLAIM[-–— ])(?<!PARTY[-–— ])PLAINTI(?:F|ﬀ),,"ignorecase, dotall",,"A plaintiff (also spelled with the ligature ""ﬀ"" of some opinions), but not a counter-plaintiff or third-party plaintiff, who is a defendant of the case"
+party1,party1_defendant,flags,(?<!COUNTER)(?<!COUNTER[-–— ])(?<!COUNTERCLAIM[-–— ])(?<!PARTY[-–— ])DEFENDANT,,"ignorecase, dotall",,"A defendant, but not a counter-defendant or third-party defendant, who is a plaintiff of the case"
 party1,party1_petitioner,flags,PETITIONER,,"ignorecase, dotall",,
 party1,party1_respondent,flags,RESPONDENT,,"ignorecase, dotall",,
 party1,party1_intervenor,flags,INTERVEN,,"ignorecase, dotall",,
@@ -32,8 +32,8 @@ party2,party2_cross_appellant,flags,CROSS[-–— ]APPELLANT,,"ignorecase, dotal
 party2,party2_cross_appellee,flags,CROSS[-–— ]APPELLEE,,"ignorecase, dotall",,
 party2,party2_appellant,flags,(?<!CROSS-)(?<!CROSS )(?<!CROSS–)(?<!CROSS—)APPELLANT,,"ignorecase, dotall",,
 party2,party2_appellee,flags,(?<!CROSS-)(?<!CROSS )(?<!CROSS–)(?<!CROSS—)APPELLEE,,"ignorecase, dotall",,
-party2,party2_plaintiff,flags,PLAINTIF,,"ignorecase, dotall",,
-party2,party2_defendant,flags,DEFENDANT,,"ignorecase, dotall",,
+party2,party2_plaintiff,flags,(?<!COUNTER)(?<!COUNTER[-–— ])(?<!COUNTERCLAIM[-–— ])(?<!PARTY[-–— ])PLAINTI(?:F|ﬀ),,"ignorecase, dotall",,"A plaintiff (also spelled with the ligature ""ﬀ"" of some opinions), but not a counter-plaintiff or third-party plaintiff, who is a defendant of the case"
+party2,party2_defendant,flags,(?<!COUNTER)(?<!COUNTER[-–— ])(?<!COUNTERCLAIM[-–— ])(?<!PARTY[-–— ])DEFENDANT,,"ignorecase, dotall",,"A defendant, but not a counter-defendant or third-party defendant, who is a plaintiff of the case"
 party2,party2_petitioner,flags,PETITIONER,,"ignorecase, dotall",,
 party2,party2_respondent,flags,RESPONDENT,,"ignorecase, dotall",,
 party2,party2_intervenor,flags,INTERVEN,,"ignorecase, dotall",,

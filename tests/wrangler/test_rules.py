@@ -445,6 +445,44 @@ def test_general_rules_find_who_appeals_in_the_opening(
         found['opening_party_appeals']) == expected
 
 
+@pytest.mark.parametrize(('opening', 'roles'), [
+    # (party1 plaintiff, party1 defendant, party2 plaintiff, party2 defendant)
+    ('JOHN SMITH, Plaintiff-Appellant, v. ACME CORP., Defendant-Appellee. '
+     'Appeal from the United States District Court',
+     (True, False, False, True)),
+    # The ligature of some opinions, and dashes with spaces around them.
+    ('JOHN SMITH, Plaintiﬀ - Appellant, versus ACME CORP., Defendants - '
+     'Appellees. Appeal from', (True, False, False, True)),
+    # Commas between the roles, as the First Circuit writes them.
+    ('JOHN SMITH, Plaintiff, Appellant, v. BMW OF NORTH AMERICA, LLC, '
+     'Defendant, Appellee. Before', (True, False, False, True)),
+    # A counter-defendant and a third-party plaintiff keep their own roles.
+    ('ACME CORP., Plaintiff-Counter-Defendant-Appellee, v. THERMOTEK, INC., '
+     'Defendant- Counter Claimant- Third Party Plaintiff - Appellant. '
+     'Appeal from', (True, False, False, True)),
+    # A habeas caption has no plaintiff or defendant.
+    ('Kevin ROE, Petitioner-Appellant, v. J.W. DOE, Respondent-Appellee. '
+     'Appeal from', (False, False, False, False))])
+def test_courtlistener_rules_read_the_roles_of_the_caption(
+    opening: str,
+    roles: tuple[bool, bool, bool, bool]) -> None:
+    found = apply('courtlistener_header', party = 'Smith v. Acme', opinion = opening)
+    assert (
+        found['party1_plaintiff'], found['party1_defendant'],
+        found['party2_plaintiff'], found['party2_defendant']) == roles
+    petition = 'Petitioner' in opening
+    assert (found['party1_petitioner'], found['party2_respondent']) == (petition, petition)
+
+
+def test_courtlistener_rules_keep_the_roles_of_the_name() -> None:
+    found = apply(
+        'courtlistener_header',
+        party = 'Mary SMITH, Plaintiff-Appellant, v. ACME CORP., Defendant-Appellee',
+        opinion = 'MEMORANDUM Mary Smith appeals the dismissal of her claims.')
+    assert found['party1_plaintiff'] and found['party2_defendant']
+    assert not found['party1_defendant'] and not found['party2_plaintiff']
+
+
 def test_courtlistener_rules_keep_the_caption_of_the_header() -> None:
     found = apply(
         'courtlistener_header',

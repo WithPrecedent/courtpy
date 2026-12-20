@@ -4,6 +4,41 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.8.2
+
+### Added
+
+* `code_case_type` codes the first party of a civil case as the plaintiff
+  (and the second as the defendant) when neither is named a plaintiff or a
+  defendant, as in the captions of the Third and D.C. Circuits, which give
+  only "Appellant" and "Appellee". An appeal keeps the district court's
+  caption, plaintiff first: where the roles are named, the first party was
+  the plaintiff in about 99% of a sample of civil appeals. The new column
+  `civil_roles_assumed` marks such a case, and `assume_order = false` turns
+  the fallback off.
+
+### Changed
+
+* courtpy requires amos 0.11.3 or later.
+
+### Fixed
+
+* A recent CourtListener case now gets its parties' plaintiff, defendant,
+  petitioner, and respondent roles from the caption in its opinion, as it
+  already got their appellant and appellee roles. These roles came only
+  from the case's name, which has none for recent cases, so most civil
+  appeals had no `party1_civil_plaintiff` or `party2_civil_defendant` and
+  no `outcome_civil_plaintiff_won` (about 92% of civil appeals in the
+  federal circuits since 2010).
+* The caption found in the opinion's opening now starts at the first
+  party's first role ("Plaintiff-Appellee"), not at "Appellee", so
+  `caption1` keeps the first party's plaintiff or defendant role.
+* A counter-plaintiff or third-party plaintiff is no longer coded as a
+  plaintiff, nor a counter-defendant or third-party defendant as a
+  defendant, so a party with both kinds of role ("Defendant-Counter
+  Claimant-Third Party Plaintiff-Appellant") is not both. "Plaintiﬀ",
+  spelled with the ligature of some opinions, is a plaintiff.
+
 ## 0.8.1
 
 ### Fixed

@@ -162,7 +162,9 @@ def test_parse_recent_court_listener(recent_folder: pathlib.Path) -> None:
     table = courtpy.parse(recent_folder)
     doe = table.loc['4']
     assert pd.isna(doe['judges']) and pd.isna(doe['disposition'])
-    assert doe['caption'] == 'Appellee, versus JOHN DOE, Defendant-Appellant'
+    assert doe['caption'] == (
+        'Plaintiﬀ-Appellee, versus JOHN DOE, Defendant-Appellant')
+    assert doe['party1_plaintiff'] and doe['party2_defendant']
     assert doe['party2_appellant'] and doe['party1_appellee']
     assert not doe['party1_appellant'] and not doe['party2_appellee']
     assert doe['panel_judges'] == 'LYNCH; HOWARD; R THOMPSON'

@@ -185,7 +185,16 @@ class CodeCaseType(amos.Munger):
     plaintiff, if only one is, is the criminal defendant.
     Every other case is civil
     ("type_civil"), and its plaintiffs and defendants are coded as civil
-    plaintiffs and defendants.
+    plaintiffs and defendants. When neither party of a civil case is named
+    a plaintiff or a defendant (as in the captions of the Third and D.C.
+    Circuits, which give only "Appellant" and "Appellee"), the first party
+    is coded as the plaintiff and the second as the defendant, since an
+    appeal keeps the district court's caption, plaintiff first (where the
+    roles are named, the first party was the plaintiff in about 99% of a
+    sample of civil appeals in the circuits since 2010). Such a case has
+    "civil_roles_assumed", so that it can be left out. This needs the
+    text of both parties ("party1" and "party2"), and `assume_order` false
+    turns it off.
 
     Each other prefix of the rules of the topics of cases (see
     `rules.case_type_prefixes`: "tort", "contract", "ip", "writ", and
@@ -198,7 +207,8 @@ class CodeCaseType(amos.Munger):
     Adds "type_criminal", "type_civil", "type_{prefix}" for each other prefix
     that a column of the cases has, and for each party, "party1_prosecution",
     "party1_criminal_defendant", "party1_civil_plaintiff", and
-    "party1_civil_defendant" (and the same for "party2").
+    "party1_civil_defendant" (and the same for "party2"), and
+    "civil_roles_assumed".
 
     Needs "party1_united_states", "party2_united_states", "party1_plaintiff",
     "party2_plaintiff", "party1_defendant", and "party2_defendant". Uses
@@ -211,6 +221,7 @@ class CodeCaseType(amos.Munger):
         self,
         data: pd.DataFrame,
         prefixes: Sequence[str] | str | None = None,
+        assume_order: bool | str = True,
         **kwargs: Any) -> pd.DataFrame:
         """Codes the types of each case.
 
@@ -220,6 +231,9 @@ class CodeCaseType(amos.Munger):
                 types, other than "criminal" and "civil". Defaults to `None`,
                 in which case they are those of courtpy's rules (see
                 `rules.case_type_prefixes`).
+            assume_order: whether the first party of a civil case whose
+                caption names no plaintiff or defendant is the plaintiff
+                (and the second the defendant). Defaults to `True`.
             **kwargs: not used.
 
         Returns:
@@ -255,6 +269,16 @@ class CodeCaseType(amos.Munger):
                 found |= cases.column_as_flags(data, column)
             data[f'type_{prefix}'] = found
         united_states = _prosecuting_sides(data)
+        named = pd.Series(False, index = data.index)
+        for side, _ in _SIDES:
+            for role in ('plaintiff', 'defendant'):
+                named |= cases.column_as_flags(data, f'{side}_{role}')
+        assumed = (
+            ~criminal & ~named & _has_text(data, 'party1')
+            & _has_text(data, 'party2') & utilities.to_bool(assume_order))
+        data['civil_roles_assumed'] = assumed
+        first = {'party1': assumed, 'party2': pd.Series(
+            False, index = data.index)}
         for side, other in _SIDES:
             prosecution = criminal & united_states[side]
             data[f'{side}_prosecution'] = prosecution
@@ -262,10 +286,12 @@ class CodeCaseType(amos.Munger):
                 criminal & united_states[other] & ~prosecution)
             data[f'{side}_civil_plaintiff'] = ~criminal & (
                 cases.column_as_flags(data, f'{side}_plaintiff')
-                | cases.column_as_flags(data, f'{other}_defendant'))
+                | cases.column_as_flags(data, f'{other}_defendant')
+                | first[side])
             data[f'{side}_civil_defendant'] = ~criminal & (
                 cases.column_as_flags(data, f'{side}_defendant')
-                | cases.column_as_flags(data, f'{other}_plaintiff'))
+                | cases.column_as_flags(data, f'{other}_plaintiff')
+                | first[other])
         return data
 
 

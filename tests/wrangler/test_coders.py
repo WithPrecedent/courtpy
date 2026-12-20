@@ -288,3 +288,55 @@ def test_split_values() -> None:
         coders.SplitValues().apply(amos.Dataset(data.copy()), into = 'rows')
     with pytest.raises(KeyError):
         coders.SplitValues().apply(amos.Dataset(data.copy()), columns = 'missing')
+
+
+def _civil_case(**columns: list[object]) -> amos.Dataset:
+    """Returns parsed parties of civil cases with the given columns.
+
+    Args:
+        **columns: the columns to set, each with a value for each case.
+
+    Returns:
+        The cases, with the parties' text and their roles.
+
+    """
+    size = len(next(iter(columns.values())))
+    data = _parsed_parties(party1_appellant = [True] * size)
+    data['party1'] = ['John DOE, Appellant'] * size
+    data['party2'] = ['ACME CORP., Appellee'] * size
+    for column, values in columns.items():
+        data[column] = values
+    return amos.Dataset(data)
+
+
+def test_code_case_type_assumes_the_first_party_is_the_plaintiff() -> None:
+    cases = _civil_case(
+        party2_plaintiff = [False, True, False],
+        party2 = ['ACME CORP., Appellee', 'ACME CORP., Plaintiff-Appellee', ''])
+    data = coders.CodeCaseType().apply(coders.CodeParties().apply(cases)).data
+    # No roles: the order decides. Named roles: they decide. No text of the
+    # second party: nothing is assumed.
+    assert list(data['civil_roles_assumed']) == [True, False, False]
+    assert list(data['party1_civil_plaintiff']) == [True, False, False]
+    assert list(data['party2_civil_defendant']) == [True, False, False]
+    assert list(data['party2_civil_plaintiff']) == [False, True, False]
+    assert list(data['party1_civil_defendant']) == [False, True, False]
+
+
+def test_code_case_type_assumes_nothing_when_told_not_to() -> None:
+    cases = coders.CodeParties().apply(_civil_case(party2_appellee = [True]))
+    data = coders.CodeCaseType().apply(cases, assume_order = 'false').data
+    assert not data.loc[0, 'civil_roles_assumed']
+    assert not data.loc[0, 'party1_civil_plaintiff']
+
+
+def test_assumed_roles_decide_who_won() -> None:
+    cases = _civil_case(
+        party2_appellee = [True, True], disposition_reverse = [True, False],
+        disposition_vacate = [False, False], disposition_remand = [False, False],
+        opinion_reverse = [False, False], opinion_vacate = [False, False],
+        opinion_remand = [False, False],
+        disposition = ['REVERSED', 'AFFIRMED'])
+    data = courtpy.code(courtpy.Cases(cases.data)).data
+    assert list(data['outcome_civil_plaintiff_won']) == [True, False]
+    assert list(data['appeal_by_defendant']) == [False, False]
