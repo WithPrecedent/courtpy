@@ -22,6 +22,7 @@ def test_coders_are_in_the_library() -> None:
     for name in ('code_parties', 'code_case_type', 'code_outcome'):
         assert amos.library.classify(name) == 'munger'
     assert amos.library.classify('drop_text_columns') == 'cleaner'
+    assert amos.library.classify('drop_duplicate_decisions') == 'cleaner'
 
 
 def test_mungers_record_their_columns(coded: amos.Dataset) -> None:
@@ -212,6 +213,25 @@ def test_code_outcome(coded: amos.Dataset) -> None:
     assert not data.loc['2', 'appeal_by_defendant']
     assert pd.isna(data.loc['3', 'outcome_party1_won'])
     assert data['outcome_party1_won'].dtype == 'boolean'
+
+
+def test_drop_duplicate_decisions() -> None:
+    data = pd.DataFrame({
+        'court_num': [1, 1, 1, 2, 1, 1],
+        'docket_number': ['08-1399', '08-1399', '08-2444', '08-1399', None, None],
+        'date_filed': ['2010-02-24'] * 6,
+        'trial_judge_nid': [None, 1385741, None, None, None, None],
+        'word_count': [900, 100, 50, 50, 10, 10]},
+        index = pd.Index(list('abcdef'), name = 'case_id'))
+    kept = coders.DropDuplicateDecisions().clean(data)
+    # The copy with the district judge, in the cases' order, and the cases
+    # without a docket number, which cannot be told apart.
+    assert kept.index.tolist() == ['b', 'c', 'd', 'e', 'f']
+    # Without a district judge, the copy with the most words.
+    plain = coders.DropDuplicateDecisions().clean(data.drop(columns = 'trial_judge_nid'))
+    assert plain.index.tolist() == ['a', 'c', 'd', 'e', 'f']
+    with pytest.raises(KeyError, match = 'docket_number'):
+        coders.DropDuplicateDecisions().clean(data.drop(columns = 'docket_number'))
 
 
 def test_drop_text_columns(coded: amos.Dataset) -> None:

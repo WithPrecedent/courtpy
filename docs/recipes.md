@@ -251,14 +251,20 @@ See [The Supreme Court Database](advanced.md#the-supreme-court-database).
 
 `add_trial_court` adds the docket number and judge of the district court
 whose decision each appeal reviews, from CourtListener's record of the court
-below or else from the opinion itself, and what is known about the judge
-(`trial_judge_party`, `trial_judge_jcs`, and so on). `add_panel_alignment`
+below, the district court's own docket, or the opinion itself, and what is
+known about the judge (`trial_judge_party`, `trial_judge_jcs`, and so on).
+A name is looked for among the judges of the court below and then among
+the district judges of the appeal's circuit. Many opinions from before 2018
+name neither the court below nor its docket number, so `add_idb_district`,
+before it, fills them in from the Integrated Database, and
+`drop_duplicate_decisions`, after it, keeps the copy of each decision that
+CourtListener has twice with the district judge. `add_panel_alignment`
 then adds whether each panel's majority shares the district judge's party,
 and that of its circuit's majority:
 
 ```ini
 [wrangler]
-techniques = load_courtlistener, add_biographies, add_trial_court, add_appellate_ideology, add_panel_alignment
+techniques = load_courtlistener, add_biographies, add_idb_district, add_trial_court, drop_duplicate_decisions, add_appellate_ideology, add_panel_alignment
 
 [artist]
 techniques = outcome_by_district_judge, outcome_by_appointing_party

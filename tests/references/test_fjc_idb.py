@@ -86,6 +86,62 @@ def test_add_idb() -> None:
         'add_idb', 'DataFrame', 7, 4)
 
 
+def test_fill_from_idb() -> None:
+    data = pd.DataFrame({
+        # 0: the opinion gives nothing; 1: the opinion gives another court,
+        # whose docket the database's number is not; 2: the opinion gives
+        # both; 3: the database has nothing.
+        'lower_court_name': [None, 'district_of_utah', 'district_of_utah', None],
+        'lower_docket': [None, None, '2:19-cv-00123', None],
+        'type_criminal': [True, False, False, False]})
+    filled = idb.fill_from_idb(
+        data,
+        pd.Series(['Middle District of Florida', 'District of Colorado', 'District of Utah', None]),
+        pd.Series(['1001870', '1900123', 1900999.0, None]))
+    assert filled['lower_court_name'].tolist()[:3] == [
+        'middle_district_of_florida', 'district_of_utah', 'district_of_utah']
+    assert filled['lower_docket'].tolist()[::2] == ['10-cr-01870', '2:19-cv-00123']
+    assert filled['lower_court_name'].isna().tolist() == [False, False, False, True]
+    assert filled['lower_docket'].isna().tolist() == [False, True, False, True]
+    assert filled['lower_from_idb'].tolist() == [True, False, False, False]
+    assert pd.notna(filled['lower_court_num'][0])
+    assert pd.isna(filled['lower_court_num'][3])
+
+
+def test_add_idb_district() -> None:
+    assert amos.library.classify('add_idb_district') == 'munger'
+    appeals = table().assign(
+        district_of_origin = ['District of Massachusetts', 'District of Maine', *[None] * 6],
+        district_docket = ['0700321', '1600555', *[None] * 6])
+    dataset = cases(
+        court = ['ca1', 'ca1', 'ca1'],
+        docket_number = ['08-1234', '17-1234', '99-0001'],
+        date_filed = ['2009-05-01', '2018-05-01', '2018-05-01'],
+        type_criminal = [True, True, False],
+        lower_court_name = [None, 'district_of_maine', None],
+        lower_docket = [None, '2:16-cr-00555-JAW', None])
+    data = idb.AddIdbDistrict().apply(dataset, source = appeals).data
+    # The first case gets its court and docket from the database; the
+    # second keeps the opinion's; the third is not in the database.
+    assert data['lower_court_name'].tolist()[:2] == ['district_of_massachusetts', 'district_of_maine']
+    assert data['lower_court_num'].tolist()[:2] == [1026, 1024]
+    assert data['lower_docket'].tolist()[:2] == ['07-cr-00321', '2:16-cr-00555-JAW']
+    assert data['lower_from_idb'].tolist() == [True, False, False]
+    assert pd.isna(data['lower_court_name'][2])
+    # No database columns are left behind.
+    assert not [c for c in data.columns if c.startswith('_idb_')]
+
+
+def test_add_idb_district_without_files(tmp_path: pathlib.Path) -> None:
+    dataset = cases(
+        court_num = [1], docket_number = ['14-0001'],
+        date_filed = ['2015-06-15'], type_criminal = [False])
+    with pytest.warns(amos.AmosWarning, match = 'Integrated Database'):
+        data = idb.AddIdbDistrict().apply(
+            dataset, folder = tmp_path, download = False).data
+    assert data['lower_from_idb'].tolist() == [False]
+
+
 def test_add_idb_to_dockets() -> None:
     cases = courtpy.Cases.create(pd.DataFrame({
         'case_id': ['a', 'b'],

@@ -1163,6 +1163,50 @@ def test_add_trial_court(roster: judges.Roster) -> None:
         judges.AddTrialCourt().apply(courtpy.Cases.create(frame), source = roster, sources = 'pacer')
 
 
+def test_add_trial_court_in_the_circuit() -> None:
+    # Two district judges named Thomas Lynch, in the First and Ninth
+    # Circuits, and the First Circuit's Judge Lynch.
+    extra = [
+        (113, 1, 'Lynch, Thomas Edward', DISTRICT, 'U.S. District Court for the District of Maine', 'George W. Bush', 'Republican', '', '', 'Voice', '', '2003-05-01', '', ''),
+        (114, 1, 'Lynch, Thomas Frank', DISTRICT, 'U.S. District Court for the District of Arizona', 'Barack Obama', 'Democratic', '', '', 'Voice', '', '2011-05-01', '', '')]
+    files = tables()
+    files['service'] = pd.concat([files['service'], pd.DataFrame(extra, columns = SERVICE_COLUMNS)])
+    files['demographics'] = pd.concat([files['demographics'], pd.DataFrame([
+        (113, 'Lynch', 'Thomas', 'Edward', '', '1950', 'Male', 'White'),
+        (114, 'Lynch', 'Thomas', 'Frank', '', '1960', 'Male', 'White')], columns = DEMOGRAPHICS_COLUMNS)])
+    roster = judges.Roster(judges.build_roster(**files))
+    frame = pd.DataFrame({
+        'case_id': list('abcdefg'),
+        'year': [2016] * 7,
+        'court_num': pd.array([1, 9, pd.NA, 1, 1, 1, 2], dtype = 'Int64'),
+        'lower_court_num': pd.array([pd.NA, pd.NA, pd.NA, pd.NA, 1104, pd.NA, 1104], dtype = 'Int64'),
+        'originating_judge': [None, None, None, None, 'Hon. Nobody Atall', None, None],
+        'district_judges': [
+            'THOMAS LYNCH', 'THOMAS LYNCH', 'THOMAS LYNCH', 'THOMAS LYNCH',
+            'JED S RAKE', ['NOBODY', 'THOMAS E LYNCH'], 'JED S RAKE'],
+        'judge_nid1': [101, 104, 101, 113, 101, 101, 109]})
+    data = judges.AddTrialCourt().apply(
+        courtpy.Cases.create(frame.copy()), source = roster, sources = 'courtlistener, opinion')
+    nids = data.data['trial_judge_nid'].astype(object).where(data.data['trial_judge_nid'].notna(), None)
+    # Without a court below, the name fits one district judge of the case's
+    # circuit, but two judges in all; a judge on the panel is never the
+    # district judge; a name that fits no judge gives way to the next one
+    # (whether from another place or the same); and a district judge of
+    # the court below who sat on the panel is not taken.
+    assert list(nids) == [113, 114, None, None, 109, 113, None]
+    assert list(data.data['trial_judge_source']) == [
+        'opinion', 'opinion', 'opinion', 'opinion', 'opinion', 'opinion', 'opinion']
+    assert data.data.loc['e', 'trial_judge'] == 'JED S RAKE'
+    assert data.data.loc['f', 'trial_judge'] == 'THOMAS E LYNCH'
+    assert data.history[-1]['matched_in_circuit'] == 3
+    # Without a circuit, a name without its court below is looked for among
+    # all judges.
+    data = judges.AddTrialCourt().apply(
+        courtpy.Cases.create(frame.copy()), source = roster, sources = 'opinion', circuit = None)
+    found = data.data['trial_judge_nid']
+    assert pd.isna(found['a']) and found['f'] == 113 and found['e'] == 109
+
+
 def test_add_panel_alignment() -> None:
     cases = courtpy.Cases.create(pd.DataFrame({
         'case_id': ['a', 'b', 'c'],

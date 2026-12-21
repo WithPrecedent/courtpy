@@ -8,6 +8,8 @@ Contents:
     by_seat: returns columns of each judge of each case, numbered by the
         judge's seat.
     find_roster: returns the roster that a technique's "source" names.
+    roster_columns: returns what a roster says about the judges at some of its
+        rows.
     _IDENTITY: the columns that name the judge in each seat.
     _ROW: column that holds the position of each row's case while a table
         is made.
@@ -302,35 +304,8 @@ class AddBiographies(amos.Merger):
             self.match(
                 named, roster, name = _WRITTEN, court = court, year = year),
             dtype = 'int64')
-        chosen = (
-            roster.described if columns is None
-            else utilities.listify(columns))
-        missing = [
-            c for c in chosen
-            if c not in roster.described and c not in roster.data.columns]
-        if missing:
-            message = (
-                f'the columns {missing} are not in the roster of judges'
-                + (': make the roster with Roster.from_fjc(jcs = True)'
-                   if 'jcs' in missing else ''))
-            raise KeyError(message)
-        described = pd.DataFrame(columns = roster.described, dtype = 'float64')
-        if any(column in roster.described for column in chosen):
-            blank: dict[str, float | None] = dict.fromkeys(roster.described)
-            cases_of = zip(
-                rows.tolist(), named[court].tolist(), named[year].tolist(),
-                strict = True)
-            described = pd.DataFrame.from_records(
-                [roster.describe(row, _whole(number), _whole(when))
-                 if row >= 0 else blank for row, number, when in cases_of],
-                columns = roster.described).astype('float64')
-        # A row of -1 is no row of the roster, so its values are missing.
-        listed = roster.data.reindex(rows)
-        found = pd.DataFrame({
-            column: (
-                described[column] if column in roster.described
-                else listed[column]).to_numpy()
-            for column in chosen})
+        found = roster_columns(
+            roster, rows, named[court].tolist(), named[year].tolist(), columns)
         return found, rows
 
     def _roster(self, source: Any) -> Roster:
@@ -411,6 +386,62 @@ def find_roster(source: Any, clerk: Any = None) -> Roster:
         Roster.create(utilities.locate(source, clerk))
         if isinstance(source, str | pathlib.Path)
         else Roster.create(source))
+
+
+def roster_columns(
+    roster: Roster,
+    rows: np.ndarray,
+    courts: Sequence[Any],
+    years: Sequence[Any],
+    columns: Sequence[str] | str | None) -> pd.DataFrame:
+    """Returns what a roster says about the judges at some of its rows.
+
+    Args:
+        roster: the roster.
+        rows: the position of each judge's row in the roster, or -1 for no
+            judge.
+        courts: the number of the court of each row's case, which some
+            attributes depend on (see `Roster.describe`).
+        years: the year of each row's case.
+        columns: the columns to add: attributes of the judges (see
+            `Roster.described`) or other columns of the roster. `None` is
+            every attribute.
+
+    Raises:
+        KeyError: if one of `columns` is not in the roster.
+
+    Returns:
+        A table with a row for each of `rows` and a column for each of the
+            chosen columns, missing where there is no judge.
+
+    """
+    chosen = (
+        roster.described if columns is None
+        else utilities.listify(columns))
+    missing = [
+        c for c in chosen
+        if c not in roster.described and c not in roster.data.columns]
+    if missing:
+        message = (
+            f'the columns {missing} are not in the roster of judges'
+            + (': make the roster with Roster.from_fjc(jcs = True)'
+               if 'jcs' in missing else ''))
+        raise KeyError(message)
+    described = pd.DataFrame(columns = roster.described, dtype = 'float64')
+    if any(column in roster.described for column in chosen):
+        blank: dict[str, float | None] = dict.fromkeys(roster.described)
+        cases_of = zip(rows.tolist(), courts, years, strict = True)
+        described = pd.DataFrame.from_records(
+            [roster.describe(row, _whole(number), _whole(when))
+             if row >= 0 else blank for row, number, when in cases_of],
+            columns = roster.described).astype('float64')
+    # A row of -1 is no row of the roster, so its values are missing.
+    listed = roster.data.reindex(rows)
+    return pd.DataFrame({
+        column: (
+            described[column] if column in roster.described
+            else listed[column]).to_numpy()
+        for column in chosen})
 
 
 def by_seat(seated: pd.DataFrame, size: int) -> pd.DataFrame:

@@ -39,6 +39,14 @@ dockets = courtpy.code(cases, ["cases_to_dockets", "add_idb"], parameters = {
 Added to `Cases`, a case with several docket numbers gets the record of the
 first of them that the database has.
 
+`add_idb_district` (an `amos.Munger`) fills in the court below and its
+docket number where an opinion gives none. Many opinions that CourtListener
+has from before 2018 come from sources without the opening that names the
+court appealed from, its docket number, and its judge. The database has the
+district court and docket number of each appeal from a district court, so
+`add_trial_court` (which must come after) can then find the district docket
+and its judge.
+
 `load_idb` and `download_idb` (reference loaders, see
 `courtpy.loaders.ReferenceLoader`) start a study of the appeals themselves,
 whether or not they have opinions.
@@ -46,6 +54,8 @@ whether or not they have opinions.
 Contents:
     AddIdb: adds the Integrated Database's record of each appeal to its
         case.
+    AddIdbDistrict: fills in the court below and its docket number from the
+        Integrated Database where the opinion gives none.
     DownloadIdb: downloads the Integrated Database's files and loads its
         appeals.
     CompareWithIdb: compares a dataset with the Integrated Database's
@@ -54,6 +64,8 @@ Contents:
         years.
     appeals: returns the database's table of appeals for a range of years.
     download: downloads the database's yearly files that are missing.
+    fill_from_idb: fills in the court below and its docket number from the
+        Integrated Database's district court and docket of each case.
     logger: the module's logger, which reports the files that are
         downloaded.
     _BY: the columns of the database that the groups of `compare_with_idb`
@@ -61,6 +73,10 @@ Contents:
     _DOCKET_COLUMN: the column of `Dockets` with each row's one docket
         number.
     _FALSE_TEXT: text that is false in a column of flags.
+    _IDB_DISTRICT_COLUMNS: the database's columns that `AddIdbDistrict`
+        reads.
+    _IDB_DISTRICT_PREFIX: what `AddIdbDistrict` puts before the database's
+        columns while it reads them.
     _TRUE_TEXT: text that is true in a column of flags.
     _VARIABLES: the variables that `compare_with_idb` compares, by name.
 
@@ -74,6 +90,7 @@ import logging
 import math
 import pathlib
 import re
+import warnings
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from typing import Any, ClassVar
 
@@ -88,6 +105,7 @@ import pandas as pd
 
 from ..core import cases, options, utilities
 from ..wrangler import loaders, shapers
+from . import courts
 
 logger = logging.getLogger(__name__)
 _COURTS: tuple[str, ...] = ('court_num', 'court')
@@ -99,6 +117,9 @@ _DATES: tuple[str, ...] = ('date_filed', 'year')
 _DOCKET: re.Pattern[str] = re.compile(r'(?<!\d)(\d{2})-(\d{1,6})(?!\d)')
 _DOCKET_COLUMN: str = 'docket'
 _DOCKETS: tuple[str, ...] = ('docket_numbers', 'docket_number')
+_IDB_DISTRICT_COLUMNS: tuple[str, ...] = (
+    'district_of_origin', 'district_docket')
+_IDB_DISTRICT_PREFIX: str = '_idb_'
 _KINDS: tuple[str, ...] = ('appellate', 'civil', 'criminal')
 _TEXT_COLUMNS: tuple[str, ...] = (
     'circuit', 'docket_num_idb', 'docket_number', 'district_of_origin',
@@ -327,6 +348,81 @@ class AddIdb(amos.Merger):
                         table[column], errors = 'coerce', format = 'ISO8601')
             return table
         return super().read(source, **kwargs)
+
+
+@dataclasses.dataclass
+class AddIdbDistrict(amos.Munger):
+    """Fills in the court below and its docket number from the IDB.
+
+    Many opinions that CourtListener has from before 2018 come from sources
+    without the opinion's opening, which names the court appealed from, its
+    docket number, and its judge, so the rules find none of them. The
+    Integrated Database has the district court and docket number of every
+    appeal from a district court. Each case is matched to its appeal there
+    by `add_idb`, and `fill_from_idb` fills in what the opinion does not
+    give, so that `add_trial_court` (which must come after) can find the
+    judge of the district docket. It reads the database's yearly files in
+    courtpy's data folder and, unless "download" is true, downloads none: if
+    there are none, it warns and fills in nothing. It takes:
+
+    | Parameter | Meaning |
+    | --- | --- |
+    | `source` | The database's table of appeals, or the path of a file of it, as `add_idb` takes it. Without it, the yearly files are read. |
+    | `folder` | The folder of the database's yearly files, as `add_idb` takes it. |
+    | `download` | Whether to download the yearly files that are missing. It is false unless set. |
+
+    Adds "lower_from_idb", whether the court below or its docket number
+    came from the database, and fills in "lower_court_name",
+    "lower_court_num", and "lower_docket".
+
+    """
+
+    """ Required Methods """
+
+    def munge(
+        self,
+        data: pd.DataFrame,
+        source: Any = None,
+        folder: pathlib.Path | str | None = None,
+        download: Any = False,
+        **kwargs: Any) -> pd.DataFrame:
+        """Fills in the court below and its docket number from the database.
+
+        Args:
+            data: the parsed cases.
+            source: the database's table of appeals, or the path of a file
+                of it. Defaults to `None`, in which case the yearly files are
+                read.
+            folder: the folder of the database's yearly files. Defaults to
+                `None`, for "fjc_idb" in `utilities.data_folder()`.
+            download: whether to download the yearly files that are missing.
+                Defaults to `False`.
+            **kwargs: not used.
+
+        Returns:
+            The cases, with the court below and its docket number filled in
+                and "lower_from_idb" (whether either was).
+
+        """
+        used = [
+            c for c in (*_COURTS, *_DOCKETS, *_DATES) if c in data.columns]
+        try:
+            merged = AddIdb().apply(
+                amos.Dataset.create(data[used].copy()),
+                source = source, columns = list(_IDB_DISTRICT_COLUMNS),
+                prefix = _IDB_DISTRICT_PREFIX, folder = folder,
+                download = utilities.to_bool(download))
+        except FileNotFoundError as error:
+            warnings.warn(
+                f'{self.name!r} found no files of the Integrated Database, '
+                f'so it filled in nothing: {error}',
+                category = amos.AmosWarning, stacklevel = 2)
+            data['lower_from_idb'] = False
+            return data
+        found = merged.data
+        return fill_from_idb(
+            data, found[f'{_IDB_DISTRICT_PREFIX}district_of_origin'],
+            found[f'{_IDB_DISTRICT_PREFIX}district_docket'])
 
 
 @dataclasses.dataclass
@@ -836,6 +932,69 @@ def download(
     return _download(
         start, stop, _folder(folder), district = district,
         overwrite = overwrite)
+
+
+def fill_from_idb(
+    data: pd.DataFrame,
+    origins: pd.Series,
+    dockets: pd.Series) -> pd.DataFrame:
+    """Fills in the court below and its docket number from the IDB.
+
+    A case whose opinion gives no court below ("lower_court_name") gets the
+    district court that the Integrated Database names (and its number,
+    "lower_court_num"). A case whose opinion gives no docket number there
+    ("lower_docket") gets the database's, written as a docket number of the
+    case's type ("10-cr-01870" for a criminal case, by "type_criminal"), if
+    its court below is the database's. The database's docket numbers are the
+    year's two digits and five of the number, as CourtListener's cores of
+    district docket numbers are.
+
+    Args:
+        data: the cases.
+        origins: the database's name of each case's district court (such
+            as "District of Utah"), in the order of `data`.
+        dockets: the database's docket number of each case in that court
+            (such as "1001870"), in the order of `data`.
+
+    Returns:
+        The cases, with the court below and its docket number filled in and
+            "lower_from_idb" (whether either was).
+
+    """
+    table = courts.court_table()
+    numbers = dict(zip(
+        table['court'].astype(str), table['court_num'], strict = True))
+    named = [_idb_court(origin) for origin in origins]
+    court = [name if name in numbers else None for name in named]
+    criminal = cases.column_as_flags(data, 'type_criminal').to_numpy()
+    docket = [
+        _idb_docket(value, 'cr' if is_criminal else 'cv')
+        for value, is_criminal in zip(dockets, criminal, strict = True)]
+    lower = (
+        data['lower_court_name'].astype(object).tolist()
+        if 'lower_court_name' in data.columns else [None] * len(data))
+    given = (
+        data['lower_docket'].astype(object).tolist()
+        if 'lower_docket' in data.columns else [None] * len(data))
+    new_court, new_docket, filled = [], [], []
+    for old, idb, old_docket, idb_docket in zip(
+            lower, court, given, docket, strict = True):
+        has_court = isinstance(old, str) and bool(old)
+        chosen = old if has_court else idb
+        use_docket = (
+            not (isinstance(old_docket, str) and old_docket)
+            and idb_docket is not None and idb is not None
+            and chosen == idb)
+        new_court.append(chosen)
+        new_docket.append(idb_docket if use_docket else old_docket)
+        filled.append((not has_court and idb is not None) or use_docket)
+    data['lower_court_name'] = pd.array(new_court, dtype = object)
+    data['lower_court_num'] = pd.array(
+        [numbers.get(c) if isinstance(c, str) else None for c in new_court],
+        dtype = 'Int64')
+    data['lower_docket'] = pd.array(new_docket, dtype = object)
+    data['lower_from_idb'] = filled
+    return data
 
 
 """ Private Functions """
@@ -1398,6 +1557,44 @@ def _flags(values: pd.Series) -> pd.Series:
     return pd.Series(
         [flag(value) for value in values.tolist()], index = values.index,
         dtype = 'float64')
+
+
+def _idb_court(origin: Any) -> str | None:
+    """Returns courtpy's name for a district that the IDB names.
+
+    Args:
+        origin: the database's name, such as "District of Utah".
+
+    Returns:
+        courtpy's name, such as "district_of_utah", or `None`.
+
+    """
+    if not isinstance(origin, str) or not origin.strip():
+        return None
+    return re.sub(r'[^a-z]+', '_', origin.lower()).strip('_')
+
+
+def _idb_docket(value: Any, kind: str) -> str | None:
+    """Returns the IDB's district docket number as a docket number.
+
+    Args:
+        value: the database's number, the year's two digits and five of the
+            number (such as "1001870" or 1001870).
+        kind: the type of case, "cr" or "cv".
+
+    Returns:
+        The docket number, such as "10-cr-01870", or `None`.
+
+    """
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return None
+    text = str(value).strip()
+    if re.fullmatch(r'\d+\.0', text):
+        text = text[:-2]
+    if not re.fullmatch(r'\d{6,7}', text):
+        return None
+    text = text.zfill(7)
+    return f'{text[:2]}-{kind}-{text[2:]}'
 
 
 def _idb_criminal(table: pd.DataFrame) -> pd.Series | None:

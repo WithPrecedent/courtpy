@@ -58,8 +58,10 @@ are not the same:
   with or without its senior judges (see `court_ideology`).
 * `add_trial_court` (an `amos.Merger`) adds the docket number and judge of
   the district court whose decision each case reviews, from CourtListener's
-  records of the court below or else from the opinion, and what the roster
-  says about the judge.
+  records of the court below, the district docket, or the opinion, and what
+  the roster says about the judge. Each name is looked for among the judges
+  of the court below and then among the district judges of the case's
+  circuit, and a judge on the case's panel is never taken.
 * `add_panel_alignment` (an `amos.Munger`) adds whether each panel (or
   judge) shares the party of the district judge it reviews and of the
   majority of its circuit.

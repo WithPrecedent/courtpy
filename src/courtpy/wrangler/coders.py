@@ -2,8 +2,9 @@
 
 `code_parties`, `code_case_type`, `code_outcome`, `split_values`, and
 `tidy_cases` are `amos.Munger` techniques, which change and add columns
-without adding or removing rows, and `drop_text_columns` is an
-`amos.Cleaner`, which removes columns.
+without adding or removing rows, `drop_text_columns` is an `amos.Cleaner`
+that removes columns, and `drop_duplicate_decisions` is an `amos.Cleaner`
+that removes the extra copies of decisions that CourtListener has twice.
 Each is added to the `amos` (and `chrisjen`) library as soon as courtpy is
 imported, and it can be named in the settings of any `amos` worker.
 courtpy's loaders (see `courtpy.loaders`) also run the coders named in
@@ -21,12 +22,15 @@ Contents:
     CodeOutcome: decides whether each decision reversed the court below, and
         which side won.
     CodeParties: completes the roles of the parties.
+    DropDuplicateDecisions: keeps one copy of each decision, the one that
+        tells the most about it.
     DropTextColumns: removes columns that models cannot use, such as text and lists.
     SplitValues: turns text with several values in each cell into lists or
         columns.
     TidyCases: gives columns of booleans or whole numbers with missing values
         types that allow them.
     code: applies coders (or other `amos` techniques) to parsed cases.
+    _DECISION_KEYS: the columns that identify a decision.
     _UNITED_STATES_FIRST: the pattern of a party's text that begins with the
         United States.
 
@@ -47,6 +51,9 @@ import pandas as pd
 from ..core import cases, datasets, options, utilities
 from . import rules
 
+# A decision is a court's ruling on a docket on a day. CourtListener can have
+# it twice, from the court's own text and from another source.
+_DECISION_KEYS: tuple[str, ...] = ('court_num', 'docket_number', 'date_filed')
 _OPPOSITES: tuple[tuple[str, str], ...] = (
     ('appellant', 'appellee'),
     ('petitioner', 'respondent'),
@@ -394,6 +401,69 @@ class CodeOutcome(amos.Munger):
                 by_defendant[known] = appealing[known]
             data['appeal_by_defendant'] = by_defendant
         return data
+
+
+@dataclasses.dataclass
+class DropDuplicateDecisions(amos.Cleaner):
+    """Keeps one copy of each decision, the one that tells the most about it.
+
+    CourtListener has some decisions twice (the court's own text and a copy
+    from another source, which may lack the opinion's opening), and their
+    votes would count twice. A decision is a court's ruling on a docket on a
+    day ("court_num", "docket_number", and "date_filed"). The copy kept is
+    the first of these that has the most: the district judge (found by
+    `add_trial_court`, so it is best applied after it), an appeal found to
+    be from a district court, the court below, and the most words. A case
+    without one of the columns that identify a decision (such as a case
+    with no docket number) is kept, since it cannot be told apart from
+    others.
+
+    """
+
+    """ Required Methods """
+
+    def clean(
+        self,
+        data: pd.DataFrame,
+        columns: Sequence[str] | str | None = None,
+        **kwargs: Any) -> pd.DataFrame:
+        """Returns the cases with one copy of each decision.
+
+        Args:
+            data: the cases.
+            columns: the columns that identify a decision. Defaults to
+                `None`, for "court_num", "docket_number", and "date_filed".
+            **kwargs: not used.
+
+        Raises:
+            KeyError: if the cases lack one of `columns`.
+
+        Returns:
+            The cases, in their order, without the other copies.
+
+        """
+        keys = utilities.listify(columns) or list(_DECISION_KEYS)
+        missing = [c for c in keys if c not in data.columns]
+        if missing:
+            message = f'{self.name!r} needs the columns {missing}'
+            raise KeyError(message)
+        rank = pd.DataFrame({
+            'judge': (
+                _has_value(data, 'trial_judge_nid')
+                | _has_value(data, 'district_judge_nid')),
+            'district': cases.column_as_flags(data, 'review_district'),
+            'court': _has_value(data, 'lower_court_name'),
+            'words': pd.to_numeric(
+                data['word_count'], errors = 'coerce').fillna(0)
+            if 'word_count' in data.columns else 0.0}, index = data.index)
+        order = rank.sort_values(
+            ['judge', 'district', 'court', 'words'], ascending = False,
+            kind = 'stable').index
+        identified = data[keys].notna().all(axis = 1)
+        ranked = data.loc[order]
+        ranked = ranked[identified.loc[order].to_numpy()]
+        kept = ranked.drop_duplicates(keys, keep = 'first').index
+        return data[data.index.isin(kept) | ~identified.to_numpy()]
 
 
 @dataclasses.dataclass
@@ -749,6 +819,23 @@ def _begins_with_united_states(data: pd.DataFrame, side: str) -> pd.Series:
         return pd.Series(False, index = data.index)
     text = data[side].astype('string').fillna('')
     return text.str.match(_UNITED_STATES_FIRST).astype(bool)
+
+
+def _has_value(data: pd.DataFrame, column: str) -> pd.Series:
+    """Returns whether each row has a value in a column.
+
+    Args:
+        data: the rows.
+        column: the column.
+
+    Returns:
+        Whether each row has a value, which is false for every row if
+            `data` lacks the column.
+
+    """
+    if column not in data.columns:
+        return pd.Series(False, index = data.index)
+    return data[column].notna()
 
 
 def _has_text(data: pd.DataFrame, column: str) -> pd.Series:

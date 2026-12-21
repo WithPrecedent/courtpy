@@ -68,8 +68,8 @@ a settings file can name them like any other (the
 <tbody>
 <tr><td rowspan="6" valign="middle">wrangler</td><td>Loaders</td><td><code>download_biographies</code>, <code>download_courtlistener</code>, <code>download_idb</code>, <code>download_jcs</code>, <code>download_mq</code>, <code>download_nominate</code>, <code>download_scotusdb</code>, <code>load_cases</code>, <code>load_courtlistener</code>, <code>load_idb</code>, <code>load_lexis_nexis</code>, <code>load_scotusdb</code></td></tr>
 <tr><td>Parsers</td><td><code>parse_agencies</code>, <code>parse_all</code>, <code>parse_citations</code>, <code>parse_civil</code>, <code>parse_constitutional</code>, <code>parse_courtlistener_header</code>, <code>parse_criminal</code>, <code>parse_federal</code>, <code>parse_general</code>, <code>parse_header</code>, <code>parse_lexis_nexis</code>, <code>parse_lexis_nexis_header</code>, <code>parse_review</code></td></tr>
-<tr><td>Cleaners</td><td><code>drop_text_columns</code></td></tr>
-<tr><td>Mungers</td><td><code>add_panel_alignment</code>, <code>code_case_type</code>, <code>code_outcome</code>, <code>code_panels</code>, <code>code_parties</code>, <code>split_values</code>, <code>tidy_cases</code></td></tr>
+<tr><td>Cleaners</td><td><code>drop_duplicate_decisions</code>, <code>drop_text_columns</code></td></tr>
+<tr><td>Mungers</td><td><code>add_idb_district</code>, <code>add_panel_alignment</code>, <code>code_case_type</code>, <code>code_outcome</code>, <code>code_panels</code>, <code>code_parties</code>, <code>split_values</code>, <code>tidy_cases</code></td></tr>
 <tr><td>Mergers</td><td><code>add_appellate_ideology</code>, <code>add_biographies</code>, <code>add_court_scores</code>, <code>add_executive</code>, <code>add_high_court_ideology</code>, <code>add_high_court_review</code>, <code>add_idb</code>, <code>add_judge_jcs</code>, <code>add_judge_scores</code>, <code>add_legislature</code>, <code>add_scotusdb</code>, <code>add_trial_court</code></td></tr>
 <tr><td>Shapers</td><td><code>cases_to_case_types</code>, <code>cases_to_courts</code>, <code>cases_to_dockets</code>, <code>cases_to_judges</code>, <code>cases_to_party_types</code>, <code>cases_to_votes</code>, <code>dockets_to_cases</code>, <code>dockets_to_votes</code>, <code>votes_to_cases</code></td></tr>
 <tr><td valign="middle">explorer</td><td>Describers</td><td><code>compare_with_idb</code></td></tr>
@@ -240,7 +240,7 @@ adding or losing a row, and records how many rows it matched.
 | `add_legislature` | For federal cases, the median [NOMINATE](https://voteview.com/data) score of each chamber of the Congress then sitting (`senate_ideology` and `house_ideology`). |
 | `add_high_court_ideology` | For federal cases, the ideology of the Supreme Court then sitting (`high_court_ideology`): the median (or mean) of the justices' [Martin-Quinn scores](https://mqscores.wustl.edu/measures.php), Judicial Common Space scores, or the parties of the presidents who appointed them. |
 | `add_appellate_ideology` | The ideology of the whole circuit on the day the case was decided (for a district court, the circuit that hears its appeals): the median (or mean) party of the presidents who appointed its judges (`appellate_median_party`) and of their Judicial Common Space scores (`appellate_median_jcs`), with or without its senior judges. |
-| `add_trial_court` | For appeals from district courts, the district court's docket number and judge (`trial_docket` and `trial_judge`), from CourtListener's record of the court below, or else the district court's own docket in CourtListener's bulk file of dockets (with the judge whose initials end the docket number), or else the opinion, and what the roster says about the judge (`trial_judge_party`, `trial_judge_jcs`, ...). |
+| `add_trial_court` | For appeals from district courts, the district court's docket number and judge (`trial_docket` and `trial_judge`), from CourtListener's record of the court below, or else the district court's own docket in CourtListener's bulk file of dockets (with the judge whose initials end the docket number), or else the opinion, and what the roster says about the judge (`trial_judge_party`, `trial_judge_jcs`, ...). Each name is looked for among the judges of the court below and then among the district judges of the case's circuit, until one is found, and a judge on the case's panel is never taken. |
 | `add_panel_alignment` | Whether each panel's majority (or each judge) shares the party of the district judge it reviews and of the circuit's majority. |
 | `add_judge_scores`, `add_court_scores` | Behavioral scores of each judge or court computed from training data (such as a table of `Judges` or `Courts` made from the training cases), matched by the judge's or court's number. |
 | `cases_to_votes` | `Votes`: a table with one row for each judge on each case, with the judge's attributes (`judge_party`, ...), the other judges' (`colleagues_party`, ...), and the judge's vote (`vote_reversal`, the outcome or its opposite for a judge who dissented). |
@@ -251,6 +251,8 @@ adding or losing a row, and records how many rows it matched.
 | `add_high_court_review` | For cases of the lower courts that the Supreme Court reviewed, the database's coding of the Court's decision (`scotusdb_caseDisposition`, ...), found by the citation in the case's subsequent history or by its docket number. |
 | `cases_to_dockets`, `dockets_to_cases`, `dockets_to_votes` | `Dockets`: a row for each docket number of each case, as records kept by docket need, and `Cases` or `Votes` (a row for each judge on each docket) made from them. |
 | `add_idb` | For cases of the courts of appeals (best added to `Dockets`, so each docket of a consolidated case gets its own record), the record of the appeal in the Federal Judicial Center's [Integrated Database](https://www.fjc.gov/research/idb), which [fjc-idb](https://github.com/WithPrecedent/fjc_idb) reads, such as `idb_appeal_type`, `idb_judgment_date`, `idb_pro_se_party`, and `idb_district_judge` (and, if asked, the district court's record of the case appealed). |
+| `add_idb_district` | Fills in the court below and its docket number from the Integrated Database where the opinion gives none (`lower_court_name`, `lower_court_num`, `lower_docket`, and `lower_from_idb`), as many CourtListener opinions from before 2018 do not, so that `add_trial_court`, after it, can find the district docket and its judge. |
+| `drop_duplicate_decisions` | Keeps one copy of each decision (a court's ruling on a docket on a day) that CourtListener has twice: the one with the district judge, an appeal from a district court, the court below, and the most words. |
 
 `compare_with_idb` (an explorer) checks a study against the Integrated
 Database. It compares the study's cases as `Dockets`, since the database has a
@@ -376,7 +378,7 @@ repository" button reads the same information from
 @software{yung_courtpy,
   author  = {Yung, Corey Rayburn},
   title   = {courtpy: Accessible tools for collecting, parsing, and analyzing court opinions},
-  version = {0.8.2},
+  version = {0.8.3},
   year    = {2026},
   url     = {https://github.com/WithPrecedent/courtpy},
   license = {Apache-2.0}

@@ -4,6 +4,40 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.8.3
+
+### Added
+
+* `add_idb_district` (a munger, moved from coa_judicial_behavior) fills in
+  the court below and its district docket number from the Federal Judicial
+  Center's Integrated Database where the opinion gives none, as many
+  CourtListener opinions from before 2018 do not, so that `add_trial_court`
+  (after it) can find the district docket and its judge. `fill_from_idb`
+  does the filling for a table the database has already been matched to.
+  In coa_judicial_behavior's appeals of 2010 to 2026, the district judge's
+  party was found for 69%, up from 43%.
+* `drop_duplicate_decisions` (a cleaner, moved from coa_judicial_behavior)
+  keeps one copy of each decision that CourtListener has twice (about
+  11,500 of the 352,343 decisions of 2010 to 2026), the one with the
+  district judge, an appeal from a district court, the court below, and
+  the most words.
+
+### Changed
+
+* `add_trial_court` looks for each name from each place, in order, until
+  one is matched to a judge, rather than only the first name found, so a
+  name from CourtListener that fits no judge gives way to the district
+  docket's or the opinion's. Each name is looked for among the judges of
+  the court below and then, if the court below is not known or the name
+  fits none of its judges, among the district judges of the case's circuit
+  serving that year (the new `circuit` parameter, "court_num" by default),
+  where a name need fit only one judge. A judge who sat on the case's panel
+  is never taken for the district judge. `trial_judge` and
+  `trial_judge_source` are now the name that was matched and where it was
+  found (or, if none was, the first name found), and the district docket is
+  looked for in every case whose judge is not yet found, not only those
+  without a name. The history records `matched_in_circuit`.
+
 ## 0.8.2
 
 ### Added
