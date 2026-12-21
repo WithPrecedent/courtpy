@@ -32,6 +32,18 @@ def test_audits_are_in_the_library() -> None:
         assert amos.library.classify(name) == 'evaluator'
 
 
+def test_audits_outlast_a_new_model() -> None:
+    # The audits describe the cases, so fitting a model does not remove their
+    # tables, as it removes those of the evaluators of the model before it.
+    for name in ('audit_random_assignment', 'audit_parsing', 'audit_coverage', 'validate_coding'):
+        assert not amos.library.borrow(name).describes_model
+    item = courtpy.Cases.create(make_panels())
+    courtpy.audits.AuditRandomAssignment().apply(item, traits = 'chosen', n_permutations = 20)
+    item.model = object()
+    item.forget_model()
+    assert 'audit_random_assignment' in item.tables
+
+
 def test_permute_within_keeps_each_stratum() -> None:
     codes = np.array([0, 0, 0, 1, 1, 2])
     values = np.array([1.0, 2.0, 3.0, 10.0, 20.0, 7.0])

@@ -38,7 +38,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 import amos
 import numpy as np
@@ -91,6 +91,10 @@ class AuditRandomAssignment(amos.evaluators.Evaluator):
     distributed). A trait is balanced if that share is at least `alpha`.
 
     """
+
+    # The table describes the cases, not a model, so fitting a model does
+    # not remove it (see `amos.Dataset.forget_model`).
+    describes_model: ClassVar[bool] = False
 
     """ Required Methods """
 
@@ -192,6 +196,10 @@ class AuditParsing(amos.evaluators.Evaluator):
 
     """
 
+    # The table describes the cases, not a model, so fitting a model does
+    # not remove it (see `amos.Dataset.forget_model`).
+    describes_model: ClassVar[bool] = False
+
     """ Required Methods """
 
     def evaluate(
@@ -267,6 +275,10 @@ class AuditCoverage(amos.evaluators.Evaluator):
     or from "source".
 
     """
+
+    # The table describes the cases, not a model, so fitting a model does
+    # not remove it (see `amos.Dataset.forget_model`).
+    describes_model: ClassVar[bool] = False
 
     """ Required Methods """
 
@@ -405,6 +417,10 @@ class ValidateCoding(amos.evaluators.Evaluator):
     and 0 is no better than chance).
 
     """
+
+    # The table describes the cases, not a model, so fitting a model does
+    # not remove it (see `amos.Dataset.forget_model`).
+    describes_model: ClassVar[bool] = False
 
     """ Required Methods """
 

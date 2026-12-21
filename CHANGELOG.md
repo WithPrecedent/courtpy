@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 <!-- insertion marker -->
 
+## 0.8.4
+
+* The audits (`audit_random_assignment`, `audit_parsing`, `audit_coverage`,
+  and `validate_coding`) describe the cases rather than a model, so their
+  tables are kept when a model is fitted. amos 0.11.1 removes the tables of
+  evaluators that describe the model before it when a new model is fitted,
+  which took away the audits' tables.
+
 ## 0.8.3
 
 ### Added
